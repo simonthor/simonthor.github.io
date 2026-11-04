@@ -881,7 +881,7 @@ const AIOS = () => {
                         whose YC tags or description are about AI, plus non-YC AI startups founded in 2023 or later found through
                         funding news and startup lists. For YC companies, the year is the batch year, so some Winter 2023 companies
                         were founded in 2022.</li>
-                    <li><strong>OS claims.</strong> The YC description and homepage of every company were searched for "operating system"
+                    <li><strong>OS claims.</strong> The YC description, YC Launch posts and homepage of every company were searched for "operating system"
                         and product names ending in "OS". Every match was checked by hand, and false positives like iOS, POS,
                         WorkOS customer logos and "works on any operating system" were removed. Non-YC startups were checked by searching
                         their websites and press coverage.</li>
