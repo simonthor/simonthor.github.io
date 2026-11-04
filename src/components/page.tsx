@@ -14,6 +14,7 @@ const pageComponents: Record<string, LazyExoticComponent<ComponentType>> = {
     programming: lazy(() => import('../pages/programming')),
     research: lazy(() => import('../pages/research')),
     fractals: lazy(() => import('../pages/fractals')),
+    'ai-os': lazy(() => import('../pages/ai-os')),
     error: lazy(() => import('../pages/error'))
 };
 

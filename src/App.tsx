@@ -13,7 +13,7 @@ import Page from './components/page';
 
 type PagePath = {
     path: string;
-    image: string;
+    image?: string;
 };
 
 const pagePaths: PagePath[] = [
@@ -22,7 +22,8 @@ const pagePaths: PagePath[] = [
     {path: '/tips', image: 'jupiter'},
     {path: '/programming', image: 'earth'},
     {path: '/research', image: 'mars'},
-    {path: '/fractals', image: 'saturn'}
+    {path: '/fractals', image: 'saturn'},
+    {path: '/ai-os'}
 ];
 
 const ConditionalHeader = () => {
