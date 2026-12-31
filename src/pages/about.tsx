@@ -3,8 +3,9 @@ import {Link} from 'react-router-dom';
 
 declare global {
     interface Window {
+        // Before the MathJax script has loaded, this only holds the settings from index.html and none of the functions
         MathJax?: {
-            typeset: () => void;
+            typeset?: () => void;
             tex2svgPromise: (math: string, options?: any) => Promise<any>;
             startup: {
                 adaptor: any;
@@ -16,7 +17,7 @@ declare global {
                 //     node: (node: Node) => HTMLElement;
                 // }
             }
-            typesetPromise: (elements?: HTMLElement[]) => Promise<void>;
+            typesetPromise?: (elements?: HTMLElement[]) => Promise<void>;
             tex2svg: (math: string, options?: any) => HTMLElement;
         };
     }
@@ -24,9 +25,8 @@ declare global {
 
 const About = () => {
     useEffect(()=>{
-        if (typeof window !== "undefined" && window.MathJax) {
-            window.MathJax.typeset();
-        }
+        // If MathJax has not loaded yet, it renders the math on the page by itself when it has
+        window.MathJax?.typesetPromise?.();
     },[])
     const FASERnu = String.raw`FASER\(\nu\)`;
 
@@ -47,7 +47,7 @@ const About = () => {
                 <li><Link to="/research#reconnection">Improved track reconstruction of {FASERnu} data</Link></li>
                 <li><Link to="/research#icecube">Searching for tau neutrinos with the IceCube detector</Link></li>
                 <li><Link to="/research#hnl">Can heavy neutrinos be found using a linear collider?</Link></li>
-                <li><Link to="/research#emerging-jets">Recasting ATLAS analyses to constrain dark sector QCD</Link></li>
+                <li><Link to="/research#emerging">Recasting ATLAS analyses to constrain dark sector QCD</Link></li>
                 <li><Link to="/research#lhcb">Improving LHCb simulation software</Link></li>
                 <li><Link to="/research#yoda">Visualizing 2D histograms in <code>YODA</code> and <code>Rivet</code></Link></li>
                 <li><Link to="/research#tpa">Aurora research: Transpolar arcs</Link> </li>

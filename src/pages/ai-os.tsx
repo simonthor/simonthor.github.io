@@ -218,6 +218,7 @@ const Filters = styled.div`
         border: 1px solid ${hairline};
         border-radius: 6px;
         padding: 0.4rem 0.6rem;
+        max-width: 100%;
     }
 
     & input {
@@ -812,7 +813,7 @@ const CompanyDetail = ({startup, close}: {startup: AIStartup; close: () => void}
                     {startup.hq ? <><dt>Location</dt><dd>{startup.hq}</dd></> : null}
                     <dt>Industry</dt>
                     <dd>{startup.industry}</dd>
-                    {startup.status ? <><dt>Status</dt><dd>{startup.status}{startup.teamSize ? `, ${startup.teamSize} employees` : ''}</dd></> : null}
+                    {startup.status ? <><dt>Status</dt><dd>{startup.status}{startup.teamSize ? `, ${startup.teamSize} ${startup.teamSize === 1 ? 'employee' : 'employees'}` : ''}</dd></> : null}
                     {startup.tags.length > 0 ? <><dt>Tags</dt><dd>{startup.tags.join(', ')}</dd></> : null}
                 </dl>
 
@@ -857,6 +858,12 @@ const AIOS = () => {
         }
         return params;
     });
+
+    // Replaces the history entry of the popup, so that the back button does not open it again
+    const closeDetail = () => setSearchParams((params) => {
+        params.delete('company');
+        return params;
+    }, {replace: true});
 
     const tabs: {id: View; label: string}[] = [
         {id: 'overview', label: 'Overview'},
@@ -907,12 +914,13 @@ const AIOS = () => {
                     return params;
                 })}/>
             ) : null}
-            {view === 'startups' ? <StartupTable/> : null}
+            {/* Only hidden, so that the search text and filters are still there when coming back to this tab */}
+            <div hidden={view !== 'startups'}><StartupTable/></div>
             {view === 'claims' ? (
                 <ClaimsGallery category={category} setCategory={(c) => setParam('category', c === 'all' ? null : c)}/>
             ) : null}
 
-            {selected ? <CompanyDetail startup={selected} close={() => setParam('company', null)}/> : null}
+            {selected ? <CompanyDetail startup={selected} close={closeDetail}/> : null}
             <Tooltip id='ai-os-tooltip' place='top' variant='dark' positionStrategy='fixed'
                      style={{zIndex: 9999, maxWidth: '22rem'}}/>
         </>

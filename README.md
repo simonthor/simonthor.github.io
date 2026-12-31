@@ -9,4 +9,4 @@ The main branch is `react`, which contains the React + TypeScript source code fo
 Other branches include code for new features that are not ready to be deployed yet.
 
 ## License
-The license for the code can be found (here)[LICENSE]. This license does not cover text about me and all images on the website. These are instead copyrighted.
+The license for the code can be found [here](LICENSE). This license does not cover text about me and all images on the website. These are instead copyrighted.

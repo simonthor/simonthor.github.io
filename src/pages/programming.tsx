@@ -25,7 +25,7 @@ const Programming = () => {
                 You can therefore easily find a link to the source code for all my open source projects right besides each respective project title below.
             </p>
 
-            <h2>Python</h2>
+            <h2 id="python">Python</h2>
             <p><b>Packages:</b> <code>numpy</code>, <code>matplotlib</code>, <code>pandas</code>, <code>scipy</code></p>
             <h3>Data Analysis and Visualization of Flux Transfer Events</h3>
             <p>
@@ -50,7 +50,7 @@ const Programming = () => {
                 The program focused much on performance by using multi-core processing and <code>numpy</code>.
             </p>
 
-            <h2>Javascript</h2>
+            <h2 id="javascript">Javascript</h2>
             <p><b>Packages:</b> <code>React</code>, <code>React Router</code>, <code>React Tooltips</code>, <code>Styled Components</code></p>
             <h3>This website</h3>
             <Repo href="https://github.com/simonthor/simonthor.github.io"/>
@@ -67,7 +67,7 @@ const Programming = () => {
                 Example: <code>https://github.com/simonthor/mainpage &rarr; https://github.com</code>
             </p>
 
-            <h2>MATLAB</h2>
+            <h2 id="matlab">MATLAB</h2>
             <p>Packages: <code>irfu-matlab</code></p>
             <h3>Analysis and Visualization of Cluster Satellite Data</h3>
             <p>
@@ -75,15 +75,15 @@ const Programming = () => {
                 I then cleaned, analyzed, and visualized this data with MATLAB.
             </p>
 
-            <h2>C++</h2>
+            <h2 id="c++">C++</h2>
             <p>Packages: <code>Pythia</code></p>
             <h3>Particle physics simulation of quark and gluon Jets</h3>
             <p>
-                Using the <code>Pythia</code> module, I simualted collisions in a particle accelerator to generate quark and gluon jets.
+                Using the <code>Pythia</code> module, I simulated collisions in a particle accelerator to generate quark and gluon jets.
                 This data was saved and analyzed using Python.
             </p>
             
-            <h2>Java</h2>
+            <h2 id="java">Java</h2>
             <p>Packages: <code>Swing</code></p>
             <h3>Sudoku</h3>
             <p>

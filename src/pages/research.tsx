@@ -2,9 +2,8 @@ import React, { useEffect } from 'react';
 
 const Research = () => {
     useEffect(()=>{
-        if(typeof window?.MathJax !== "undefined"){
-        window.MathJax.typeset()
-        }
+        // If MathJax has not loaded yet, it renders the math on the page by itself when it has
+        window.MathJax?.typesetPromise?.();
     },[])
     const FASERnu = String.raw`FASER\(\nu\)`;
 
@@ -87,7 +86,7 @@ const Research = () => {
                     In 2019, I began studying at KTH Royal Institute of Technology and also continued my research work at the department of space and plasma physics at the same university.
                     This research focused on investigating the connection between FTEs and magnetosheath jets, a localized plasma region with a high kinetic energy.
                     <br/>
-                    The results have been presented at the Swedish Space Plamsa Physics Meeting in 2020, a conferene for all Swedish space plasma physicists.
+                    The results have been presented at the Swedish Space Plasma Physics Meeting in 2020, a conference for all Swedish space plasma physicists.
                     During this conference, I held a presentation on my current work to the ~50 participants.
                 </p>
             </section>

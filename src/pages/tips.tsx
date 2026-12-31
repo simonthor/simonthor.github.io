@@ -31,6 +31,15 @@ const Navigator = styled.div`
     grid-template-areas:
         "search search search search search"
         "season subject type age archive";
+
+    @media (max-width: 600px) {
+        height: auto;
+        gap: 0.5rem 0;
+        grid-template-areas:
+            "search search search"
+            "season subject type"
+            "age age archive";
+    }
 `;
 
 const SearchInput = styled.input`
@@ -64,7 +73,7 @@ const ArchiveContainer = styled.div`
 `;
 
 const conditionsFullFilled = (tip: TipEntry, criteria: TipsCriteria): boolean => {
-    if (!(tip['season'] === criteria['season'] || criteria['season'] === 'season' || tip['season'] === 'season')) {
+    if (!(tip['season'] === criteria['season'] || criteria['season'] === 'season' || tip['season'] === 'all')) {
         return false;
     }
     else if (!(tip['type'].includes(criteria['type']) || criteria['type'] === 'type')) {
@@ -77,9 +86,9 @@ const conditionsFullFilled = (tip: TipEntry, criteria: TipsCriteria): boolean =>
                     (tip['academic level'].age?.includes(Number.parseInt(criteria['age'], 10)) ?? false))) {
         return false;
     }
-    else if (!(tip['links'].some((link) => (link.includes(criteria['search']))) ||
+    else if (!(tip['links'].some((link) => (link.toLowerCase().includes(criteria['search'].toLowerCase()))) ||
         tip['name'].toLowerCase().includes(criteria['search'].toLowerCase()) ||
-        (tip['info'] !== null && tip['info'].toLowerCase().includes(tip['name'].toLowerCase())))) {
+        (tip['info'] !== null && tip['info'].toLowerCase().includes(criteria['search'].toLowerCase())))) {
         return false;
     }
     else return criteria['archive'] || !Object.prototype.hasOwnProperty.call(tip, 'archive') || !tip['archive'];
@@ -110,7 +119,8 @@ const Tips = () => {
                 setType(event.target.value);
                 break;
             case 'age':
-                if (event.target instanceof HTMLInputElement) {
+                // Firefox also accepts letters in the field, for which the last valid age is kept
+                if (event.target instanceof HTMLInputElement && !event.target.validity.badInput) {
                     setAge(event.target.value || undefined);
                 }
                 break;
@@ -156,6 +166,7 @@ const Tips = () => {
                     <option value='astronomy'>astronomy</option>
                     <option value='mathematics'>mathematics</option>
                     <option value='biology'>biology</option>
+                    <option value='chemistry'>chemistry</option>
                 </SubjectSelect>
                 <TypeSelect id='type' onChange={getInputChange}>
                     <option value='type'>type</option>

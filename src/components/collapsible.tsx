@@ -8,7 +8,12 @@ type CollapsibleProps = {
     children?: ReactNode;
 };
 
-const Header = styled.div`
+// A button, so that it can also be opened with the keyboard and by screen readers
+const Header = styled.button`
+    display: block;
+    width: 100%;
+    font: inherit;
+    text-align: left;
     cursor: pointer;
     border: solid 1px #f2f2f2;
     padding: 15px;
@@ -21,7 +26,7 @@ const Collapsible = ({title, children}: CollapsibleProps) => {
 
     return (
         <div>
-            <Header onClick={() => setOpen((state) => !state)}>
+            <Header aria-expanded={open} onClick={() => setOpen((state) => !state)}>
                 {title}
             </Header>
             {open ? (

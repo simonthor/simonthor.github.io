@@ -1,5 +1,6 @@
 import type {ComponentType, LazyExoticComponent} from 'react';
-import {lazy, Suspense} from 'react';
+import {lazy, Suspense, useEffect} from 'react';
+import {useLocation, useNavigationType} from 'react-router-dom';
 import styled from 'styled-components';
 
 type PageProps = {
@@ -211,6 +212,29 @@ const Background = styled.div`
     }
 `;
 
+/**
+ * Scrolls to the section in the address (e.g. /research#fte) or to the top when another page is opened.
+ * This is its own component because it has to be inside Suspense: there, it only runs once the content of the page exists.
+ */
+const ScrollToSection = () => {
+    const {pathname, hash, key} = useLocation();
+    const navigationType = useNavigationType();
+
+    useEffect(() => {
+        // The browser restores the scroll position by itself for the back and forward buttons and when reloading.
+        // The key is only 'default' on the first page of a visit, where a section in the address should still be shown.
+        if (navigationType === 'POP' && !(key === 'default' && hash)) return;
+        const section = document.getElementById(hash.slice(1));
+        if (section) {
+            section.scrollIntoView();
+        } else {
+            window.scrollTo(0, 0);
+        }
+    }, [pathname, hash]);
+
+    return null;
+}
+
 const Page = ({src}: PageProps) => {
     const Content = pageComponents[src] ?? pageComponents.error;
 
@@ -219,6 +243,7 @@ const Page = ({src}: PageProps) => {
         <Background>
             <Suspense fallback={'loading...'}>
                 <Content/>
+                <ScrollToSection/>
             </Suspense>
             {/*This removes black bar at bottom of page*/}
             <span style={{height:'1rem', display:'block'}}/>

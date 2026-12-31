@@ -129,7 +129,7 @@
         "name": "Forskarmöten",
         "links":
         [
-            "https://www.sverigesungaakademi.se/1252.html"
+            "https://sverigesungaakademi.se/sommarforskarskola-forskarmoten/"
         ],
         "info": null,
         "type": ["camp"],
@@ -159,7 +159,7 @@
         "name": "Knut Lundmark-dagarna",
         "links":
         [
-            "http://au.se/kld"
+            "https://www.astronomiskungdom.se/knut-lundmark-dagarna/"
         ],
         "info": null,
         "type": ["camp"],
@@ -168,7 +168,8 @@
             "high school": [1, 2, 3]
         },
         "season": "spring",
-        "months": [4]
+        "months": [4],
+        "archive": true
     },
     {
         "name": "Berzelius-dagarna",
@@ -189,7 +190,7 @@
         "name": "Sonja Kovalevsky-dagarna",
         "links":
         [
-            "https://www.miun.se/mot-mittuniversitetet/samverkan/run/sonja-kovalevsky-dagarna-2019"
+            "https://nationalkommitten.se/sonja-kovalevsky-dagarna/"
         ],
         "info": null,
         "type": ["camp"],
@@ -264,7 +265,7 @@
         ],
         "info": "Ett förbund med fokus på programmering och datorer.",
         "type": ["association"],
-        "subject": "computer science",
+        "subject": "programming",
         "academic level": {
             "high school":[1, 2, 3],
             "university": [1, 2, 3, 4, 5]
@@ -289,7 +290,7 @@
         "name": "Summer STEM Institute",
         "links":
         [
-            "https://www.summersteminstitute.org"
+            "https://thesummersteminstitute.org/"
         ],
         "info": "Kostar pengar",
         "type": ["camp"],
@@ -297,7 +298,8 @@
         "academic level": {
             "high school": [1, 2, 3]
         },
-        "season": "summer"
+        "season": "summer",
+        "archive": true
     },
     {
         "name": "S'Cool LAB Summer Camp",

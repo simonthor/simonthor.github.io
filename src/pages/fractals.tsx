@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, MouseEvent, WheelEvent } from 'react';
+import type { ChangeEvent, PointerEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { create, all } from 'mathjs';
+import { parse } from 'mathjs';
+import type { FunctionNode, MathNode, OperatorNode } from 'mathjs';
+import styled from 'styled-components';
 
 type ViewPosition = {
     xMin: number;
@@ -10,7 +12,7 @@ type ViewPosition = {
     yMax: number;
 };
 
-type PanPosition = {
+type ScreenPosition = {
     x: number;
     y: number;
 };
@@ -27,9 +29,83 @@ type FractalConfig = ViewPosition & {
     // imagFunction: string;
 };
 
+const Layout = styled.div`
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+
+    & .fractal-controls {
+        flex: 0 0 40%;
+        font-size: 1.5em;
+    }
+
+    & .fractal-section {
+        flex: 1;
+        min-width: 0;
+    }
+
+    /* On small screens, the viewer is above the controls */
+    @media (max-width: 800px) {
+        flex-direction: column-reverse;
+
+        & .fractal-controls {
+            flex: none;
+            font-size: 1.2em;
+        }
+    }
+`;
+
+const Canvas = styled.canvas`
+    display: block;
+    max-width: 100%;
+    cursor: grab;
+    /* Fingers move and zoom the fractal instead of the page */
+    touch-action: none;
+
+    &:active {
+        cursor: grabbing;
+    }
+`;
+
+/**
+ * Handler for mathjs that writes a formula as GLSL. Numbers become floats and everything else is complex, i.e. a vec2.
+ * The GLSL function cx() turns a float into a complex number and leaves complex numbers as they are.
+ * Anything that is not handled here (such as z.x or GLSL functions) is written as in the formula.
+ */
+const toGLSL = (node: MathNode, options: object): string | undefined => {
+    if (node.type === 'ConstantNode') {
+        const number = node.toString();
+        // Without a decimal point, GLSL would read the number as an integer
+        return /[.e]/.test(number) ? number : number + '.0';
+    }
+
+    if (node.type === 'OperatorNode') {
+        const { op, args } = node as OperatorNode;
+        const [a, b] = args.map(arg => arg.toString(options));
+        if (args.length === 1) return op === '-' ? `(-${a})` : undefined;
+        switch (op) {
+            case '+': return `cx_add(cx(${a}), cx(${b}))`;
+            case '-': return `cx_sub(cx(${a}), cx(${b}))`;
+            case '*': return `cx_mul(cx(${a}), cx(${b}))`;
+            case '/': return `cx_div(cx(${a}), cx(${b}))`;
+            case '^': return `cx_pow(cx(${a}), ${b})`;
+        }
+    }
+
+    if (node.type === 'FunctionNode') {
+        const { fn, args } = node as FunctionNode;
+        const translated = args.map(arg => arg.toString(options));
+        if (fn.name === 'pow') return `cx_pow(cx(${translated[0]}), ${translated[1]})`;
+        if (['sin', 'cos', 'tan', 'exp', 'log', 'sqrt', 'conj', 'arg'].includes(fn.name)) {
+            return `cx_${fn.name}(${translated.map(arg => `cx(${arg})`).join(', ')})`;
+        }
+    }
+};
+
+const noWebGLMessage = 'WebGL not supported :(';
+
 const Fractals = () => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
-    const [loading, setLoading] = useState<boolean>(true);
     const [copySuccess, setCopySuccess] = useState<boolean>(false);
 
     // Three different colors: one for the inside of the set, one for the outside, and one in-between.
@@ -46,9 +122,8 @@ const Fractals = () => {
         yMin: -1.5, yMax: 1.5
     });
 
-    // Track mouse state for panning
-    const [isPanning, setIsPanning] = useState<boolean>(false);
-    const [startPanPosition, setStartPanPosition] = useState<PanPosition>({ x: 0, y: 0 });
+    // Positions of the pressed mouse button or the fingers on the canvas, for panning and zooming
+    const pointers = useRef(new Map<number, ScreenPosition>());
     
     const [Function, setFunction] = useState<string>('z^2 + c');
     const [localFunction, setLocalFunction] = useState<string>('z^2 + c');
@@ -57,69 +132,12 @@ const Fractals = () => {
     
     const [fractalConfig, setFractalConfig] = useSearchParams();
     
-    const math = create(all);
-    // Define your custom multiplication function
-
-    const transformNode = (node: math.MathNode): math.MathNode => {
-        // First, recursively transform all children
-        if ('args' in node && Array.isArray((node as any).args)) {
-            (node as any).args = (node as any).args.map(transformNode);
-        }
-
-        // Convert integer constants to floats for GLSL compatibility
-        // This does not work because floats are automatically converted to ints in mathjs when possible
-        // if (node.isConstantNode) {
-        //     const n = node as math.ConstantNode;
-        //     if (Number.isInteger(n.value)) {
-        //         return new math.ConstantNode(parseFloat(String(parseFloat(n.value)) + '.0'));
-        //     }
-        // }
-
-        // Then replace the current node
-        if (node.type === 'OperatorNode') {
-            const n = node as math.OperatorNode;
-            switch (n.op) {
-            case '+': return new math.FunctionNode('cx_add', n.args);
-            case '-': return new math.FunctionNode('cx_sub', n.args);
-            case '*': return new math.FunctionNode('cx_mul', n.args);
-            case '/': return new math.FunctionNode('cx_div', n.args);
-            case '^': return new math.FunctionNode('cx_pow', n.args);
-            default:
-                console.log("Unsupported operator", n.op);
-                return node;
-            }
-        }
-
-        if (node.type === 'FunctionNode') {
-            const n = node as math.FunctionNode;
-            switch (n.fn.name ?? n.fn) {
-            case 'pow':    return new math.FunctionNode('cx_pow',     n.args);
-            case 'sin':    return new math.FunctionNode('cx_sin',     n.args);
-            case 'cos':    return new math.FunctionNode('cx_cos',     n.args);
-            case 'tan':    return new math.FunctionNode('cx_tan',     n.args);
-            case 'log':    return new math.FunctionNode('cx_log',     n.args);
-            case 'sqrt':   return new math.FunctionNode('cx_sqrt',    n.args);
-            case 'conj':   return new math.FunctionNode('cx_conj',    n.args);
-            case 'arg':    return new math.FunctionNode('cx_arg',     n.args);
-            default:
-                console.log("Unsupported function", n.fn);
-                return node;
-            }
-        }
-
-        return node;
-    }
-    
     // Parse and transform the function expression in an effect to avoid render-phase state updates
     useEffect(() => {
         try {
-            const node = math.parse(Function);
-            const transformed = transformNode(node);
-            // Replace constant integers with float versions, i.e. append .0 to them, so they work in GLSL without type errors.
-            const expr = transformed.toString().replace(/(?<!\.)\b(\d+)\b(?!\.)/g, '$1.0');
+            const expr = parse(Function).toString({ handler: toGLSL });
             console.log(expr);
             setExpr(expr);
-            setFunctionError('');
         } catch (e: unknown) {
             const message = e instanceof Error ? e.message : String(e);
             setFunctionError('Error parsing function: ' + message);
@@ -138,7 +156,8 @@ const Fractals = () => {
     // Function to render the fractal with current view position
     const renderFractal = (): void => {
         const canvas = canvasRef.current;
-        if (!canvas) return;
+        // The function is empty before it has been parsed and when it could not be parsed
+        if (!canvas || !Expr) return;
 
         const width = canvas.width;
         const height = canvas.height;
@@ -146,8 +165,6 @@ const Fractals = () => {
         // Fractal parameters
         const { xMin, xMax, yMin, yMax } = viewPosition;
 
-        setLoading(true);
-        
         // Try to use WebGL for acceleration
         const gl = (canvas.getContext('webgl', {preserveDrawingBuffer: true}) ??
             canvas.getContext('experimental-webgl', {preserveDrawingBuffer: true})) as WebGLRenderingContext | null;
@@ -159,7 +176,7 @@ const Fractals = () => {
         };
 
         if (!gl) {
-            setFunctionError('WebGL not supported :(');
+            setFunctionError(noWebGLMessage);
             return;
         }
 
@@ -210,15 +227,17 @@ const Fractals = () => {
         #define PI 3.14159265
 
         // Functions copied from https://github.com/julesb/glsl-util/blob/master/complexvisual.glsl
-        #define cx_add(a, b) vec2(a.x + b.x, a.y + b.y)
-        #define cx_sub(a, b) vec2(a.x - b.x, a.y - b.y)
-        #define cx_mul(a, b) vec2(a.x*b.x-a.y*b.y, a.x*b.y+a.y*b.x)
-        #define cx_div(a, b) vec2(((a.x*b.x+a.y*b.y)/(b.x*b.x+b.y*b.y)),((a.y*b.x-a.x*b.y)/(b.x*b.x+b.y*b.y)))
+        // The code generated from the user expression uses cx() to turn real numbers into complex ones
+        vec2 cx(float a) {return vec2(a, 0.0);}
+        vec2 cx(vec2 a) {return a;}
+
+        vec2 cx_add(vec2 a, vec2 b) {return a + b;}
+        vec2 cx_sub(vec2 a, vec2 b) {return a - b;}
+        vec2 cx_mul(vec2 a, vec2 b) {return vec2(a.x*b.x-a.y*b.y, a.x*b.y+a.y*b.x);}
+        vec2 cx_div(vec2 a, vec2 b) {return vec2(((a.x*b.x+a.y*b.y)/(b.x*b.x+b.y*b.y)),((a.y*b.x-a.x*b.y)/(b.x*b.x+b.y*b.y)));}
         #define cx_modulus(a) length(a)
-        #define cx_conj(a) vec2(a.x,-a.y)
-        // #define cx_arg(a) atan2(a.y,a.x)
-        // #define cx_sin(a) vec2(sin(a.x) * cosh(a.y), cos(a.x) * sinh(a.y))
-        // #define cx_cos(a) vec2(cos(a.x) * cosh(a.y), -sin(a.x) * sinh(a.y))
+        vec2 cx_conj(vec2 a) {return vec2(a.x,-a.y);}
+        float cx_arg(vec2 a) {return atan(a.y,a.x);}
         #define Re(a) vec2(a.x, 0.0)
         #define Im(a) vec2(0.0, a.y)
 
@@ -241,14 +260,21 @@ const Fractals = () => {
             return pow(z.x, p) * vec2(cos(z.y * p), sin(z.y * p));
         }
         
-        // vec2 cx_tan(vec2 a) {return cx_div(cx_sin(a), cx_cos(a)); }
+        // GLSL has no sinh and cosh in WebGL 1
+        float sinh_(float a) {return 0.5 * (exp(a) - exp(-a));}
+        float cosh_(float a) {return 0.5 * (exp(a) + exp(-a));}
+        vec2 cx_sin(vec2 a) {return vec2(sin(a.x) * cosh_(a.y), cos(a.x) * sinh_(a.y));}
+        vec2 cx_cos(vec2 a) {return vec2(cos(a.x) * cosh_(a.y), -sin(a.x) * sinh_(a.y));}
+        vec2 cx_tan(vec2 a) {return cx_div(cx_sin(a), cx_cos(a));}
+        vec2 cx_exp(vec2 a) {return exp(a.x) * vec2(cos(a.y), sin(a.y));}
+        vec2 cx_log(vec2 a) {return vec2(log(length(a)), cx_arg(a));}
 
-        // vec2 cx_log(vec2 a) {
-        //     float rpart = sqrt((a.x*a.x)+(a.y*a.y));
-        //     float ipart = atan2(a.y,a.x);
-        //     if (ipart > PI) ipart=ipart-(2.0*PI);
-        //     return vec2(log(rpart),ipart);
-        // }
+        // Complex exponent. 0 to any power is set to 0, since its logarithm is infinite
+        vec2 cx_pow(vec2 a, vec2 b) {
+            if (a == vec2(0.0)) return a;
+            return cx_exp(cx_mul(b, cx_log(a)));
+        }
+
         vec2 i = vec2(0.0, 1.0); // imaginary unit
 
         void main() {
@@ -268,7 +294,7 @@ const Fractals = () => {
                 if (i_iter >= u_maxIter) break;
 
                 // Injected user expressions (must use z,c and the supported operators and functions)
-                z = ${Expr};
+                z = cx(${Expr});
 
                 if (sqr(z) > 4.0) {
                     iter = i_iter + 1;
@@ -374,7 +400,7 @@ const Fractals = () => {
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
             // Done with WebGL rendering - skip 2D putImageData
-            setLoading(false);
+            setFunctionError('');
 
             return;
         }
@@ -452,86 +478,63 @@ const Fractals = () => {
     }, [viewPosition, maxIterations, resolution, Expr, shadeStart, shadeEnd, setColor]);
 
 
-    // Handle mouse events for panning
-    const handleMouseDown = (e: MouseEvent<HTMLCanvasElement>): void => {
-        setIsPanning(true);
-        setStartPanPosition({ x: e.clientX, y: e.clientY });
-    };
-
-    const handleMouseMove = (e: MouseEvent<HTMLCanvasElement>): void => {
-        if (!isPanning) return;
-        
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        
-        const width = canvas.width;
-        const height = canvas.height;
-        
-        const dx = e.clientX - startPanPosition.x;
-        const dy = e.clientY - startPanPosition.y;
-        
-        // Calculate how much to move in the complex plane
-        const rangeX = viewPosition.xMax - viewPosition.xMin;
-        const rangeY = viewPosition.yMax - viewPosition.yMin;
-        
-        const moveX = (dx / width) * rangeX;
-        const moveY = (dy / height) * rangeY;
-        
-        // Update view position (move opposite to mouse direction)
-        setViewPosition({
-            xMin: viewPosition.xMin - moveX,
-            xMax: viewPosition.xMax - moveX,
-            yMin: viewPosition.yMin - moveY,
-            yMax: viewPosition.yMax - moveY
+    // Move and zoom the view so that the point of the fractal at one screen position ends up at another one
+    const moveView = (from: ScreenPosition, to: ScreenPosition, zoomFactor: number): void => {
+        const rect = canvasRef.current.getBoundingClientRect();
+        setViewPosition(({ xMin, xMax, yMin, yMax }) => {
+            const rangeX = xMax - xMin;
+            const rangeY = yMax - yMin;
+            const newRangeX = rangeX * zoomFactor;
+            const newRangeY = rangeY * zoomFactor;
+            const newXMin = xMin + (from.x - rect.left) / rect.width * rangeX - (to.x - rect.left) / rect.width * newRangeX;
+            const newYMin = yMin + (from.y - rect.top) / rect.height * rangeY - (to.y - rect.top) / rect.height * newRangeY;
+            return { xMin: newXMin, xMax: newXMin + newRangeX, yMin: newYMin, yMax: newYMin + newRangeY };
         });
-        
-        // Update start position for next move
-        setStartPanPosition({ x: e.clientX, y: e.clientY });
     };
 
-    const handleMouseUp = (): void => {
-        setIsPanning(false);
+    const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>): void => {
+        if (e.button !== 0) return;
+        // Keep following the pointer when it leaves the canvas
+        e.currentTarget.setPointerCapture(e.pointerId);
+        pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     };
 
-    const handleMouseLeave = (): void => {
-        setIsPanning(false);
+    // Pan with the mouse or one finger, pan and zoom with two fingers
+    const handlePointerMove = (e: PointerEvent<HTMLCanvasElement>): void => {
+        if (!pointers.current.has(e.pointerId)) return;
+        const [a, b = a] = pointers.current.values();
+        pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const [newA, newB = newA] = pointers.current.values();
+        moveView(
+            { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+            { x: (newA.x + newB.x) / 2, y: (newA.y + newB.y) / 2 },
+            // Avoids dividing by 0 when there is only one finger
+            (Math.hypot(a.x - b.x, a.y - b.y) || 1) / (Math.hypot(newA.x - newB.x, newA.y - newB.y) || 1)
+        );
     };
 
-    // Handle mouse wheel for zooming
-    const handleWheel = (e: WheelEvent<HTMLCanvasElement>): void => {
-        e.preventDefault();
-        
+    const handlePointerEnd = (e: PointerEvent<HTMLCanvasElement>): void => {
+        pointers.current.delete(e.pointerId);
+    };
+
+    // Zoom with the mouse wheel. React's onWheel cannot prevent the page from scrolling, since it uses a passive listener
+    useEffect(() => {
         const canvas = canvasRef.current;
-        if (!canvas) return;
-        
-        // Get mouse position relative to canvas
-        const rect = canvas.getBoundingClientRect();
-        const mouseX = e.clientX - rect.left;
-        const mouseY = e.clientY - rect.top;
-        
-        // Map mouse position to complex plane
-        const width = canvas.width;
-        const height = canvas.height;
-        const zoomPoint = {
-            x: viewPosition.xMin + (mouseX / width) * (viewPosition.xMax - viewPosition.xMin),
-            y: viewPosition.yMin + (mouseY / height) * (viewPosition.yMax - viewPosition.yMin)
+        const handleWheel = (e: WheelEvent): void => {
+            e.preventDefault();
+            const mouse = { x: e.clientX, y: e.clientY };
+            // Zoom factor (adjust as needed)
+            if (e.deltaY !== 0) moveView(mouse, mouse, e.deltaY > 0 ? 1.2 : 0.8);
         };
-        
-        // Zoom factor (adjust as needed)
-        const zoomFactor = e.deltaY > 0 ? 1.2 : 0.8;
-        
-        // Calculate new ranges
-        const newRangeX = (viewPosition.xMax - viewPosition.xMin) * zoomFactor;
-        const newRangeY = (viewPosition.yMax - viewPosition.yMin) * zoomFactor;
-        
-        // Calculate new boundaries while keeping the mouse position fixed
-        setViewPosition({
-            xMin: zoomPoint.x - (mouseX / width) * newRangeX,
-            xMax: zoomPoint.x + (1 - mouseX / width) * newRangeX,
-            yMin: zoomPoint.y - (mouseY / height) * newRangeY,
-            yMax: zoomPoint.y + (1 - mouseY / height) * newRangeY
-        });
-    };
+        // Otherwise, Chrome sees a quick swipe as scrolling and ignores taps on the buttons for a moment afterwards
+        const preventScrolling = (e: TouchEvent): void => { if (e.cancelable) e.preventDefault(); };
+        canvas.addEventListener('wheel', handleWheel, { passive: false });
+        canvas.addEventListener('touchmove', preventScrolling, { passive: false });
+        return () => {
+            canvas.removeEventListener('wheel', handleWheel);
+            canvas.removeEventListener('touchmove', preventScrolling);
+        };
+    }, []);
 
     const copyLink = (): void => {
         navigator.clipboard.writeText(window.location.href);
@@ -543,8 +546,8 @@ const Fractals = () => {
     return (
         <div className="fractal-container">
             <h1>Fractal explorer</h1>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <div className="fractal-controls" style={{ flex: '0 0 40%', marginRight: '20px', fontSize: '1.5em' }}>
+            <Layout>
+                <div className="fractal-controls">
                     <h2>Controls</h2>
                     <label htmlFor="resolution">Resolution: {resolution}x{resolution}</label><br/>
                     <input type="range" id="resolution" name="resolution" min="100" max="3000" step="50" style={{width: "100%"}} value={resolution} onChange={(e: ChangeEvent<HTMLInputElement>) => setResolution(Number.parseInt(e.target.value, 10))}/>
@@ -557,10 +560,7 @@ const Fractals = () => {
                         type="text" 
                         id="Function" 
                         value={localFunction}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                            setLocalFunction(e.target.value);
-                            setFunctionError('');
-                        }}
+                        onChange={(e: ChangeEvent<HTMLInputElement>) => setLocalFunction(e.target.value)}
                         placeholder="e.g., z^2 + c"
                         style={{ width: '40%', marginBottom: '10px', fontSize: '1em' }}
                     />
@@ -578,7 +578,7 @@ const Fractals = () => {
                     
                     <label htmlFor="setColor">Inner color: </label>
                     <input type="color" id="setColor" name="setColor" value={setColor} onChange={(e: ChangeEvent<HTMLInputElement>) => {setSetColor(e.target.value);}}/>
-                    <p>Click and drag to pan, scroll to zoom</p>
+                    <p>Drag to pan, scroll or pinch to zoom</p>
 
                     {(() => {
                         const rangeX = viewPosition.xMax - viewPosition.xMin;
@@ -604,23 +604,21 @@ const Fractals = () => {
                     {copySuccess && <span style={{ marginLeft: '10px', color: 'white' }}>✓ Link copied</span>}
                 </div>
                 
-                <div className="fractal-section" style={{ flex: 1 }}>
+                <div className="fractal-section">
                     <h2>Viewer</h2>
                     {/* If the fractal is not rendering, it is probably because it is written incorrectly */}
-                    {loading && <p>Invalid recusive function. Only z, c, GLSL syntax and ^ are allowed</p>}
-                    <canvas 
-                        ref={canvasRef} 
-                        width={resolution} 
+                    {functionError && functionError !== noWebGLMessage && <p>Invalid recursive function. Only z, c, GLSL syntax and ^ are allowed</p>}
+                    <Canvas
+                        ref={canvasRef}
+                        width={resolution}
                         height={resolution}
-                        onMouseDown={handleMouseDown}
-                        onMouseMove={handleMouseMove}
-                        onMouseUp={handleMouseUp}
-                        onMouseLeave={handleMouseLeave}
-                        onWheel={handleWheel}
-                        style={{ cursor: isPanning ? 'grabbing' : 'grab' }}
+                        onPointerDown={handlePointerDown}
+                        onPointerMove={handlePointerMove}
+                        onPointerUp={handlePointerEnd}
+                        onPointerCancel={handlePointerEnd}
                     />
                 </div>
-            </div>
+            </Layout>
         </div>
     );
 }

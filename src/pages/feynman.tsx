@@ -1,4 +1,5 @@
-import { useRef, useState, useEffect, MouseEvent } from 'react';
+import { useRef, useState, useEffect, MouseEvent, PointerEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { Tooltip } from 'react-tooltip';
 import styled from 'styled-components';
 
@@ -32,18 +33,89 @@ type Diagram = {
 };
 
 
+// Media query for phones and tablets, which have no keyboard for undo and delete, and for other narrow screens
+const phone = '(max-width: 800px), (pointer: coarse)';
+
 const Container = styled.div`
     display: flex;
     height: 100%;
     gap: 1rem;
+
+    /* On phones, the drawing area fills the screen and everything else is on top of it */
+    @media ${phone} {
+        position: fixed;
+        inset: 0;
+        height: auto;
+        z-index: 10;
+    }
 `;
 
-const Sidebar = styled.div`
+const Sidebar = styled.div<{ $open: boolean }>`
     width: 250px;
     background: rgba(0, 15, 41, 0.8);
     padding: 1rem;
     border-radius: 8px;
     overflow-y: auto;
+
+    /* On phones, this is a menu that is opened with the button in the toolbar */
+    @media ${phone} {
+        display: ${props => props.$open ? 'block' : 'none'};
+        position: absolute;
+        z-index: 2;
+        inset: 0 auto 0 0;
+        padding-top: 4rem;
+        background: rgb(0, 15, 41);
+        border-radius: 0;
+        overscroll-behavior: contain;
+    }
+`;
+
+// Covers the drawing area while the menu is open on phones, so that tapping next to the menu closes it
+const MenuBackdrop = styled.div`
+    display: none;
+
+    @media ${phone} {
+        display: block;
+        position: absolute;
+        z-index: 1;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.4);
+    }
+`;
+
+const PhoneToolbar = styled.div`
+    display: none;
+
+    @media ${phone} {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        position: absolute;
+        z-index: 3;
+        top: 0.5rem;
+        left: 0.5rem;
+    }
+
+    & > button {
+        width: auto;
+        min-width: 44px;
+        min-height: 44px;
+        margin: 0;
+        font-size: 1rem;
+        text-transform: capitalize;
+    }
+
+    & > button:disabled {
+        opacity: 0.4;
+    }
+`;
+
+const PhoneOnly = styled.div`
+    display: none;
+
+    @media ${phone} {
+        display: block;
+    }
 `;
 
 const ToolSection = styled.div`
@@ -108,6 +180,7 @@ const NumberControl = styled.div`
 
 const NumberInput = styled.input`
     width: 100%;
+    box-sizing: border-box;
     padding: 0.5rem;
     background: #1a2332;
     color: #fff;
@@ -141,7 +214,14 @@ const CanvasContainer = styled.div`
     position: relative;
     overflow: hidden;
     box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    -webkit-user-select: none;
     user-select: none;
+    /* Fingers draw and zoom in the diagram instead of moving the page */
+    touch-action: none;
+
+    @media ${phone} {
+        border-radius: 0;
+    }
 `;
 
 const Canvas = styled.canvas`
@@ -155,6 +235,7 @@ const TextOverlay = styled.div`
     width: 100%;
     height: 100%;
     pointer-events: none;
+    transform-origin: 0 0;
 `;
 
 const MathTextBox = styled.div<{ $fontSize: number; $selected: boolean; $tool: Tool }>`
@@ -169,6 +250,8 @@ const MathTextBox = styled.div<{ $fontSize: number; $selected: boolean; $tool: T
     user-select: none;
     min-width: 20px;
     min-height: 20px;
+    /* Don't wrap long labels at the right edge of the drawing area */
+    width: max-content;
     color: #000;
     
     & p {
@@ -192,7 +275,9 @@ const TextInput = styled.input`
     border: 2px solid #0F79D0;
     color: #000;
     font-family: inherit;
-    font-size: inherit;
+    /* Safari on iPhones zooms in on the page when editing smaller text */
+    font-size: max(16px, 1em);
+    transform-origin: 0 0;
     outline: none;
     width: 200px;
     padding: 4px;
@@ -208,6 +293,8 @@ const TextInput = styled.input`
  * (by dragging or with the arrow keys) or delete them. Several elements can be selected by holding ctrl.
  * Edges snap to a coarse grid and text to a finer one. Empty text boxes are removed as soon as editing ends.
  * Changes can be undone with ctrl+z and redone with ctrl+y (or ctrl+shift+z).
+ * On touch screens, one finger does the same as the mouse and two fingers move and zoom the diagram. On phones, the
+ * settings are in a menu, and buttons replace the keyboard shortcuts for undo, redo and delete.
  * Edge styles include fermion (solid), gluon (spiral), boson (wave), and scalar (dashed), with optional arrows.
  * Exported SVG output includes both edge geometry and the MathJax-rendered text, placed as in the editor.
  *
@@ -231,29 +318,67 @@ const FeynmanDiagram = () => {
     const [selection, setSelection] = useState<string[]>([]);
     const [hoveringEdge, setHoveringEdge] = useState(false);
     const [editingText, setEditingText] = useState<string | null>(null);
+    // Size of the drawing area, which changes with the window
+    const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+    // The point (x, y) of the diagram is at the pixel (view.x + x * view.zoom, view.y + y * view.zoom) of the drawing area
+    const [view, setView] = useState({ x: 0, y: 0, zoom: 1 });
+    const [menuOpen, setMenuOpen] = useState(false);
     const overlayRef = useRef<HTMLDivElement>(null);
+    // Positions of the fingers on the drawing area
+    const fingers = useRef(new Map<number, Point>());
     // Previous and undone diagram states for undo and redo
     const undoStack = useRef<Diagram[]>([]);
     const redoStack = useRef<Diagram[]>([]);
     // The diagram before the text box currently being edited was changed, so that the edit can be undone
     const editStartRef = useRef<{ id: string; diagram: Diagram } | null>(null);
-    // Mouse position at the start of a drag, the snapped distance the elements have been moved so far
+    // Mouse (or finger) position and zoom at the start of a drag, the snapped distance the elements have been moved so far
     // and the diagram before the drag started
-    const dragRef = useRef<{ ids: string[]; gridSize: number; mouse: Point; moved: Point; before: Diagram } | null>(null);
+    const dragRef = useRef<{ ids: string[]; gridSize: number; mouse: Point; zoom: number; moved: Point; before: Diagram } | null>(null);
 
     const GRID_SIZE = 50; // Grid spacing for edges in pixels
     const TEXT_GRID_SIZE = 10; // Finer grid spacing for text in pixels
     const EDGE_HIT_THRESHOLD = 15; // Max distance in pixels from an edge that still counts as clicking it
+    const MIN_ZOOM = 0.25;
+    const MAX_ZOOM = 4;
 
     // Snap coordinate to grid
     const snapToGrid = (value: number, gridSize: number = GRID_SIZE): number => {
         return Math.round(value / gridSize) * gridSize;
     };
 
+    // The point of the diagram under the mouse or finger
+    const toDiagram = (e: MouseEvent): Point => {
+        const rect = canvasRef.current.getBoundingClientRect();
+        return { x: (e.clientX - rect.left - view.x) / view.zoom, y: (e.clientY - rect.top - view.y) / view.zoom };
+    };
+
     // Save the diagram as it was before a change, so that the change can be undone
     const recordHistory = (diagram: Diagram = { edges, textBoxes }) => {
         undoStack.current.push(diagram);
         redoStack.current = [];
+    };
+
+    const undoOrRedo = (redo: boolean) => {
+        const [from, to] = redo ? [redoStack.current, undoStack.current] : [undoStack.current, redoStack.current];
+        const diagram = from.pop();
+        if (!diagram) return;
+        to.push({ edges, textBoxes });
+        setEdges(diagram.edges);
+        setTextBoxes(diagram.textBoxes);
+        setSelection([]);
+    };
+
+    const deleteSelection = () => {
+        recordHistory();
+        setEdges(edges.filter(edge => !selection.includes(edge.id)));
+        setTextBoxes(textBoxes.filter(tb => !selection.includes(tb.id)));
+        setSelection([]);
+    };
+
+    const stopDrawing = () => {
+        setIsDrawing(false);
+        setStartPoint(null);
+        setEndPoint(null);
     };
 
     const moveElements = (ids: string[], dx: number, dy: number) => {
@@ -267,7 +392,8 @@ const FeynmanDiagram = () => {
     const selectionGridSize = (ids: string[]) => edges.some(edge => ids.includes(edge.id)) ? GRID_SIZE : TEXT_GRID_SIZE;
 
     // Select the clicked element (or toggle it if ctrl is held) and start dragging the selection
-    const handleElementMouseDown = (e: MouseEvent, id: string) => {
+    const handleElementPointerDown = (e: PointerEvent, id: string) => {
+        if (e.button !== 0 || fingers.current.size > 1) return;
         const multiSelect = e.ctrlKey || e.metaKey;
         if (multiSelect && selection.includes(id)) {
             setSelection(selection.filter(selectedId => selectedId !== id));
@@ -280,6 +406,7 @@ const FeynmanDiagram = () => {
             ids,
             gridSize: selectionGridSize(ids),
             mouse: { x: e.clientX, y: e.clientY },
+            zoom: view.zoom,
             moved: { x: 0, y: 0 },
             before: { edges, textBoxes }
         };
@@ -287,25 +414,28 @@ const FeynmanDiagram = () => {
 
     // Dragging is tracked on the window so that it keeps working when the cursor leaves the element or canvas
     useEffect(() => {
-        const handleMouseMove = (e: globalThis.MouseEvent) => {
+        const handlePointerMove = (e: globalThis.PointerEvent) => {
             const drag = dragRef.current;
             if (!drag) return;
-            const x = snapToGrid(e.clientX - drag.mouse.x, drag.gridSize);
-            const y = snapToGrid(e.clientY - drag.mouse.y, drag.gridSize);
+            const x = snapToGrid((e.clientX - drag.mouse.x) / drag.zoom, drag.gridSize);
+            const y = snapToGrid((e.clientY - drag.mouse.y) / drag.zoom, drag.gridSize);
             moveElements(drag.ids, x - drag.moved.x, y - drag.moved.y);
             drag.moved = { x, y };
         };
-        const handleMouseUp = () => {
+        const handlePointerEnd = (e: globalThis.PointerEvent) => {
+            fingers.current.delete(e.pointerId);
             const drag = dragRef.current;
             if (drag && (drag.moved.x !== 0 || drag.moved.y !== 0)) recordHistory(drag.before);
             dragRef.current = null;
         };
 
-        window.addEventListener('mousemove', handleMouseMove);
-        window.addEventListener('mouseup', handleMouseUp);
+        window.addEventListener('pointermove', handlePointerMove);
+        window.addEventListener('pointerup', handlePointerEnd);
+        window.addEventListener('pointercancel', handlePointerEnd);
         return () => {
-            window.removeEventListener('mousemove', handleMouseMove);
-            window.removeEventListener('mouseup', handleMouseUp);
+            window.removeEventListener('pointermove', handlePointerMove);
+            window.removeEventListener('pointerup', handlePointerEnd);
+            window.removeEventListener('pointercancel', handlePointerEnd);
         };
     }, []);
 
@@ -318,24 +448,14 @@ const FeynmanDiagram = () => {
             const key = e.key.toLowerCase();
             if ((e.ctrlKey || e.metaKey) && (key === 'z' || key === 'y')) {
                 e.preventDefault();
-                const redo = key === 'y' || e.shiftKey;
-                const [from, to] = redo ? [redoStack.current, undoStack.current] : [undoStack.current, redoStack.current];
-                const diagram = from.pop();
-                if (!diagram) return;
-                to.push({ edges, textBoxes });
-                setEdges(diagram.edges);
-                setTextBoxes(diagram.textBoxes);
-                setSelection([]);
+                undoOrRedo(key === 'y' || e.shiftKey);
                 return;
             }
 
             if (selection.length === 0) return;
             if (e.key === 'Delete' || e.key === 'Backspace') {
                 e.preventDefault();
-                recordHistory();
-                setEdges(edges.filter(edge => !selection.includes(edge.id)));
-                setTextBoxes(textBoxes.filter(tb => !selection.includes(tb.id)));
-                setSelection([]);
+                deleteSelection();
             } else if (e.key === 'Escape') {
                 setSelection([]);
             } else if (e.key.startsWith('Arrow')) {
@@ -353,6 +473,24 @@ const FeynmanDiagram = () => {
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [selection, edges, textBoxes]);
 
+    useEffect(() => {
+        const observer = new ResizeObserver(([entry]) => {
+            setContainerSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+        });
+        observer.observe(canvasRef.current.parentElement);
+        return () => observer.disconnect();
+    }, []);
+
+    // Otherwise, Chrome sees a quick swipe as scrolling and ignores taps on the buttons for a moment afterwards.
+    // Adding text needs clicks on the drawing area, which this could prevent if the finger moves a bit.
+    useEffect(() => {
+        if (currentTool === 'text') return;
+        const container = canvasRef.current.parentElement;
+        const preventScrolling = (e: TouchEvent) => { if (e.cancelable) e.preventDefault(); };
+        container.addEventListener('touchmove', preventScrolling, { passive: false });
+        return () => container.removeEventListener('touchmove', preventScrolling);
+    }, [currentTool]);
+
     // Initialize canvas
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -361,16 +499,20 @@ const FeynmanDiagram = () => {
         const container = canvas.parentElement;
         if (!container) return;
 
-        canvas.width = container.clientWidth;
-        canvas.height = container.clientHeight;
+        // One canvas pixel per pixel of the screen, so that the lines are sharp on phones and other high-resolution screens
+        canvas.width = container.clientWidth * window.devicePixelRatio;
+        canvas.height = container.clientHeight * window.devicePixelRatio;
+        canvas.style.width = `${container.clientWidth}px`;
+        canvas.style.height = `${container.clientHeight}px`;
 
-        drawDiagram();
-    }, [edges, selection, startPoint, endPoint, selectedEdgeType, showArrow, lineWidth]);
+        drawDiagram(container.clientWidth, container.clientHeight);
+    }, [edges, selection, startPoint, endPoint, selectedEdgeType, showArrow, lineWidth, containerSize, view]);
 
     // Text is only (re)rendered as math when editing of a text box ends or when undo/redo changes the text
     const textKey = textBoxes.map(tb => tb.id + tb.text).join('\n');
     useEffect(() => {
-        if(typeof window?.MathJax !== "undefined" && overlayRef.current){
+        // If MathJax has not loaded yet, it renders the math on the page by itself when it has
+        if(window.MathJax?.typesetPromise && overlayRef.current){
             const overlay = overlayRef.current;
             // Use requestAnimationFrame to ensure DOM is updated
             requestAnimationFrame(() => {
@@ -379,8 +521,8 @@ const FeynmanDiagram = () => {
         }
     }, [editingText, textKey]);
 
-    // Draw the diagram
-    const drawDiagram = () => {
+    // Draw the diagram in a drawing area of the given size
+    const drawDiagram = (width: number, height: number) => {
         const canvas = canvasRef.current;
         if (!canvas) return;
 
@@ -389,9 +531,11 @@ const FeynmanDiagram = () => {
 
         // Clear canvas
         ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const scale = window.devicePixelRatio;
+        ctx.setTransform(scale * view.zoom, 0, 0, scale * view.zoom, scale * view.x, scale * view.y);
 
         // Draw grid
-        drawGrid(ctx, canvas.width, canvas.height);
+        drawGrid(ctx, width, height);
 
         // Draw edges
         edges.forEach(edge => {
@@ -407,31 +551,38 @@ const FeynmanDiagram = () => {
     };
 
     const drawGrid = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
+        // The visible part of the diagram, starting at the last grid lines before it
+        const left = Math.floor(-view.x / view.zoom / GRID_SIZE) * GRID_SIZE;
+        const top = Math.floor(-view.y / view.zoom / GRID_SIZE) * GRID_SIZE;
+        const right = (width - view.x) / view.zoom;
+        const bottom = (height - view.y) / view.zoom;
+
+        // The grid lines and points have the same thickness on the screen at every zoom
         ctx.strokeStyle = '#e0e0e0';
-        ctx.lineWidth = 0.5;
+        ctx.lineWidth = 0.5 / view.zoom;
 
         // Draw vertical lines
-        for (let x = 0; x <= width; x += GRID_SIZE) {
+        for (let x = left; x <= right; x += GRID_SIZE) {
             ctx.beginPath();
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, height);
+            ctx.moveTo(x, top);
+            ctx.lineTo(x, bottom);
             ctx.stroke();
         }
 
         // Draw horizontal lines
-        for (let y = 0; y <= height; y += GRID_SIZE) {
+        for (let y = top; y <= bottom; y += GRID_SIZE) {
             ctx.beginPath();
-            ctx.moveTo(0, y);
-            ctx.lineTo(width, y);
+            ctx.moveTo(left, y);
+            ctx.lineTo(right, y);
             ctx.stroke();
         }
 
         // Draw grid points
         ctx.fillStyle = '#bbb';
-        for (let x = 0; x <= width; x += GRID_SIZE) {
-            for (let y = 0; y <= height; y += GRID_SIZE) {
+        for (let x = left; x <= right; x += GRID_SIZE) {
+            for (let y = top; y <= bottom; y += GRID_SIZE) {
                 ctx.beginPath();
-                ctx.arc(x, y, 2, 0, Math.PI * 2);
+                ctx.arc(x, y, 2 / view.zoom, 0, Math.PI * 2);
                 ctx.fill();
             }
         }
@@ -449,10 +600,8 @@ const FeynmanDiagram = () => {
                 drawFermionLine(ctx, edge);
                 break;
             case 'gluon':
-                drawGluonLine(ctx, edge);
-                break;
             case 'boson':
-                drawBosonLine(ctx, edge);
+                drawCurvedLine(ctx, edge);
                 break;
             case 'scalar':
                 drawScalarLine(ctx, edge);
@@ -471,84 +620,64 @@ const FeynmanDiagram = () => {
         ctx.stroke();
     };
 
-    const drawGluonLine = (ctx: CanvasRenderingContext2D, edge: Edge) => {
+    // The points of the wave or spiral of a boson or gluon edge, which starts and ends exactly at the ends of the edge
+    const curvePoints = (edge: Edge): Point[] => {
         const dx = edge.end.x - edge.start.x;
         const dy = edge.end.y - edge.start.y;
         const distance = Math.sqrt(dx * dx + dy * dy);
-        const loopRadius = 6; // Radius of the spiral loops
-        const loopAdvance = 10; // How much the spiral advances along the line per loop
-        const numLoops = Math.max(1, Math.floor(distance / loopAdvance));
-        
-        // Unit vector along the line
+
+        // Unit vector along the line. The perpendicular one is (-uy, ux)
         const ux = dx / distance;
         const uy = dy / distance;
-        
-        // Perpendicular unit vector
-        const perpX = -uy;
-        const perpY = ux;
 
-        ctx.beginPath();
-        
-        // Draw a continuous spiral using many small segments
-        const segments = numLoops * 16; // 16 segments per loop for smoothness
-        
-        for (let i = 0; i <= segments; i++) {
+        const loopRadius = 6; // Radius of the loops of a gluon
+        const loopDepth = loopRadius * 0.8; // Half the size of a loop along the line, creates the look of a 3D spring
+        // A gluon advances about 10 pixels per loop. The extra half loop makes it start at the back of the first loop
+        // and end at the front of the last one
+        const numLoops = Math.max(1, Math.round((distance - 2 * loopDepth) / 10 - 0.5)) + 0.5;
+        const amplitude = 10; // Height of the waves of a boson
+        // A whole number of half waves of about 10 pixels, so that the wave is back at the line where it ends
+        const numHalfWaves = Math.max(1, Math.round(distance / 10));
+
+        const segments = edge.type === 'gluon' ? numLoops * 16 : numHalfWaves * 10;
+        return Array.from({ length: segments + 1 }, (_, i) => {
             const t = i / segments;
-            const angle = t * numLoops * Math.PI * 2;
-            
-            // Position along the line
-            const lineX = edge.start.x + dx * t;
-            const lineY = edge.start.y + dy * t;
-            
-            // Offset perpendicular to line (creates the loop shape)
-            const perpOffset = Math.sin(angle) * loopRadius;
-            // Offset along the line direction (creates depth illusion of a 3D spring)
-            const depthOffset = Math.cos(angle) * loopRadius * 0.8;
-            
-            const x = lineX + perpX * perpOffset + ux * depthOffset;
-            const y = lineY + perpY * perpOffset + uy * depthOffset;
-            
-            if (i === 0) {
-                ctx.moveTo(x, y);
-            } else {
-                ctx.lineTo(x, y);
+            // Distances from the start along the line and from the line to its side
+            let along = t * distance;
+            let across = amplitude * Math.sin(t * numHalfWaves * Math.PI);
+            if (edge.type === 'gluon') {
+                const angle = Math.PI + t * numLoops * Math.PI * 2;
+                along = loopDepth + t * (distance - 2 * loopDepth) + loopDepth * Math.cos(angle);
+                across = loopRadius * Math.sin(angle);
             }
-        }
-        
+            return {
+                x: edge.start.x + ux * along - uy * across,
+                y: edge.start.y + uy * along + ux * across
+            };
+        });
+    };
+
+    const drawCurvedLine = (ctx: CanvasRenderingContext2D, edge: Edge) => {
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        curvePoints(edge).forEach(({ x, y }) => ctx.lineTo(x, y));
         ctx.stroke();
     };
 
-    const drawBosonLine = (ctx: CanvasRenderingContext2D, edge: Edge) => {
-        const dx = edge.end.x - edge.start.x;
-        const dy = edge.end.y - edge.start.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-        const amplitude = 10;
-        const wavelength = 20;
-
-        ctx.beginPath();
-        for (let i = 0; i <= 100; i++) {
-            const t = i / 100;
-            const x = edge.start.x + dx * t;
-            const y = edge.start.y + dy * t;
-            
-            const perpX = -dy / distance;
-            const perpY = dx / distance;
-            
-            const offset = amplitude * Math.sin(t * distance / wavelength * Math.PI * 2);
-            const finalX = x + perpX * offset;
-            const finalY = y + perpY * offset;
-            
-            if (i === 0) {
-                ctx.moveTo(finalX, finalY);
-            } else {
-                ctx.lineTo(finalX, finalY);
-            }
-        }
-        ctx.stroke();
+    // Length of the dashes and gaps in pixels
+    const dashPattern = (edge: Edge): number[] => {
+        const dash = 10;
+        // The round line ends make the visible gap one line thickness shorter
+        const gap = Math.max(5, 2 * lineWidth + 1);
+        // Scaled so that the line both starts and ends with a whole dash
+        const distance = Math.hypot(edge.end.x - edge.start.x, edge.end.y - edge.start.y);
+        const numGaps = Math.max(1, Math.round((distance - dash) / (dash + gap)));
+        const scale = distance / (numGaps * (dash + gap) + dash);
+        return [dash * scale, gap * scale];
     };
 
     const drawScalarLine = (ctx: CanvasRenderingContext2D, edge: Edge) => {
-        ctx.setLineDash([10, 5]);
+        ctx.setLineDash(dashPattern(edge));
         ctx.beginPath();
         ctx.moveTo(edge.start.x, edge.start.y);
         ctx.lineTo(edge.end.x, edge.end.y);
@@ -556,109 +685,130 @@ const FeynmanDiagram = () => {
         ctx.setLineDash([]);
     };
 
-    const drawArrow = (ctx: CanvasRenderingContext2D, edge: Edge) => {
+    // The corners of the arrowhead in the middle of the edge, which grows with the line thickness
+    const arrowPoints = (edge: Edge): Point[] => {
         const midX = (edge.start.x + edge.end.x) / 2;
         const midY = (edge.start.y + edge.end.y) / 2;
         const angle = Math.atan2(edge.end.y - edge.start.y, edge.end.x - edge.start.x);
-        const arrowSize = 10;
+        const arrowSize = Math.max(10, 6 + 2 * lineWidth);
+        return [
+            { x: midX, y: midY },
+            { x: midX - arrowSize * Math.cos(angle - Math.PI / 6), y: midY - arrowSize * Math.sin(angle - Math.PI / 6) },
+            { x: midX - arrowSize * Math.cos(angle + Math.PI / 6), y: midY - arrowSize * Math.sin(angle + Math.PI / 6) }
+        ];
+    };
 
+    const drawArrow = (ctx: CanvasRenderingContext2D, edge: Edge) => {
         ctx.fillStyle = '#000';
         ctx.beginPath();
-        ctx.moveTo(midX, midY);
-        ctx.lineTo(
-            midX - arrowSize * Math.cos(angle - Math.PI / 6),
-            midY - arrowSize * Math.sin(angle - Math.PI / 6)
-        );
-        ctx.lineTo(
-            midX - arrowSize * Math.cos(angle + Math.PI / 6),
-            midY - arrowSize * Math.sin(angle + Math.PI / 6)
-        );
+        arrowPoints(edge).forEach(({ x, y }) => ctx.lineTo(x, y));
         ctx.closePath();
         ctx.fill();
     };
 
-    const handleCanvasMouseDown = (e: MouseEvent<HTMLCanvasElement>) => {
-        const canvas = canvasRef.current;
-        if (!canvas) return;
+    // Two fingers move and zoom the diagram
+    const handleFingerDown = (e: PointerEvent) => {
+        if (e.pointerType !== 'touch') return;
+        fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (fingers.current.size < 2) return;
+        // The first finger may already have started to draw or move something
+        stopDrawing();
+        const drag = dragRef.current;
+        if (drag) moveElements(drag.ids, -drag.moved.x, -drag.moved.y);
+        dragRef.current = null;
+    };
 
-        const rect = canvas.getBoundingClientRect();
-        const mouseX = e.clientX - rect.left;
-        const mouseY = e.clientY - rect.top;
+    const handleFingerMove = (e: PointerEvent) => {
+        if (!fingers.current.has(e.pointerId)) return;
+        const [a, b] = fingers.current.values();
+        fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const [newA, newB] = fingers.current.values();
+        if (!b) return;
 
+        const rect = canvasRef.current.getBoundingClientRect();
+        const distance = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+        const newDistance = Math.hypot(newA.x - newB.x, newA.y - newB.y) || 1;
+        setView(({ x, y, zoom }) => {
+            const newZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * newDistance / distance));
+            // The point of the diagram between the fingers stays between them
+            return {
+                x: (newA.x + newB.x) / 2 - rect.left - ((a.x + b.x) / 2 - rect.left - x) * newZoom / zoom,
+                y: (newA.y + newB.y) / 2 - rect.top - ((a.y + b.y) / 2 - rect.top - y) * newZoom / zoom,
+                zoom: newZoom
+            };
+        });
+    };
+
+    const handleCanvasPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
+        if (e.button !== 0 || fingers.current.size > 1) return;
+
+        const { x, y } = toDiagram(e);
         if (currentTool === 'draw') {
-            const point = { x: snapToGrid(mouseX), y: snapToGrid(mouseY) };
+            const point = { x: snapToGrid(x), y: snapToGrid(y) };
             setIsDrawing(true);
             setStartPoint(point);
             setEndPoint(point);
-        } else if (currentTool === 'text') {
-            // Prevent the canvas click from stealing focus from the new text input
-            e.preventDefault();
-            // The current input is unmounted without a blur event, so finish editing it explicitly
-            if (editingText) finishEditing(editingText);
-            const newTextBox: TextBox = {
-                id: `text-${Date.now()}`,
-                position: { x: snapToGrid(mouseX, TEXT_GRID_SIZE), y: snapToGrid(mouseY, TEXT_GRID_SIZE) },
-                text: ''
-            };
-            setTextBoxes(boxes => [...boxes, newTextBox]);
-            // The diagram to return to on undo excludes the previous text box if it was empty and thus removed
-            startEditing(newTextBox.id, { edges, textBoxes: textBoxes.filter(tb => tb.text.trim() !== '') });
         } else if (currentTool === 'select') {
             // Text boxes are handled by the overlay, so only edges can be clicked here
-            const clickedEdge = findEdgeAt(mouseX, mouseY);
+            const clickedEdge = findEdgeAt(x, y);
             if (clickedEdge) {
-                handleElementMouseDown(e, clickedEdge.id);
+                handleElementPointerDown(e, clickedEdge.id);
             } else if (!e.ctrlKey && !e.metaKey) {
                 setSelection([]);
             }
         }
     };
 
-    const handleCanvasMouseMove = (e: MouseEvent<HTMLCanvasElement>) => {
-        const canvas = canvasRef.current;
-        if (!canvas) return;
+    // Text is added on click and not already when pressing down, since that may be the start of zooming with two fingers.
+    // Phones also only open the keyboard after a click.
+    const handleCanvasClick = (e: MouseEvent<HTMLCanvasElement>) => {
+        if (currentTool !== 'text') return;
+        // The text box that was edited before may not have lost the focus
+        if (editingText) finishEditing(editingText);
+        const { x, y } = toDiagram(e);
+        const newTextBox: TextBox = {
+            id: `text-${Date.now()}`,
+            position: { x: snapToGrid(x, TEXT_GRID_SIZE), y: snapToGrid(y, TEXT_GRID_SIZE) },
+            text: ''
+        };
+        setTextBoxes(boxes => [...boxes, newTextBox]);
+        // The diagram to return to on undo excludes the previous text box if it was empty and thus removed
+        startEditing(newTextBox.id, { edges, textBoxes: textBoxes.filter(tb => tb.text.trim() !== '') });
+    };
 
-        const rect = canvas.getBoundingClientRect();
-        const mouseX = e.clientX - rect.left;
-        const mouseY = e.clientY - rect.top;
+    const handleCanvasPointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
+        const { x, y } = toDiagram(e);
         if (currentTool === 'draw' && isDrawing) {
-            setEndPoint({ x: snapToGrid(mouseX), y: snapToGrid(mouseY) });
+            setEndPoint({ x: snapToGrid(x), y: snapToGrid(y) });
         } else if (currentTool === 'select' && !dragRef.current) {
-            setHoveringEdge(findEdgeAt(mouseX, mouseY) !== null);
+            setHoveringEdge(findEdgeAt(x, y) !== null);
         }
     };
 
-    const handleCanvasMouseUp = (e: MouseEvent<HTMLCanvasElement>) => {
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-
-        const rect = canvas.getBoundingClientRect();
-        const x = snapToGrid(e.clientX - rect.left);
-        const y = snapToGrid(e.clientY - rect.top);
-
+    const handleCanvasPointerUp = (e: PointerEvent<HTMLCanvasElement>) => {
         if (currentTool === 'draw' && isDrawing && startPoint) {
+            const point = toDiagram(e);
+            const end = { x: snapToGrid(point.x), y: snapToGrid(point.y) };
             // Ignore clicks that would create an edge of zero length
-            if (x !== startPoint.x || y !== startPoint.y) {
+            if (end.x !== startPoint.x || end.y !== startPoint.y) {
                 const newEdge: Edge = {
                     id: `edge-${Date.now()}`,
                     type: selectedEdgeType,
                     start: startPoint,
-                    end: { x, y },
+                    end,
                     showArrow
                 };
                 recordHistory();
                 setEdges([...edges, newEdge]);
             }
-            setIsDrawing(false);
-            setStartPoint(null);
-            setEndPoint(null);
+            stopDrawing();
         }
     };
 
     // Returns the edge closest to the given point, if any is within the hit threshold
     const findEdgeAt = (x: number, y: number): Edge | null => {
         let closestEdge: Edge | null = null;
-        let closestDist = EDGE_HIT_THRESHOLD;
+        let closestDist = EDGE_HIT_THRESHOLD / view.zoom;
         for (const edge of edges) {
             const dist = distanceToLineSegment(x, y, edge.start, edge.end);
             if (dist < closestDist) {
@@ -740,7 +890,13 @@ const FeynmanDiagram = () => {
         const canvasRect = canvas.getBoundingClientRect();
         const mathSvgs = Array.from(overlayRef.current?.querySelectorAll('mjx-container > svg') ?? []).map(svg => {
             const rect = svg.getBoundingClientRect();
-            return { svg, x: rect.left - canvasRect.left, y: rect.top - canvasRect.top, width: rect.width, height: rect.height };
+            return {
+                svg,
+                x: (rect.left - canvasRect.left - view.x) / view.zoom,
+                y: (rect.top - canvasRect.top - view.y) / view.zoom,
+                width: rect.width / view.zoom,
+                height: rect.height / view.zoom
+            };
         });
         mathSvgs.forEach(({ x, y, width, height }) => {
             minX = Math.min(minX, x);
@@ -749,11 +905,11 @@ const FeynmanDiagram = () => {
             maxY = Math.max(maxY, y + height);
         });
         
-        // If no content, use canvas size
+        // If no content, use the size of the drawing area
         if (!isFinite(minX)) {
             minX = 0; minY = 0;
-            maxX = canvas.width;
-            maxY = canvas.height;
+            maxX = containerSize.width;
+            maxY = containerSize.height;
         }
         
         // Add padding, in units of pixels
@@ -817,73 +973,15 @@ const FeynmanDiagram = () => {
         if (edge.type === 'fermion') {
             svg = `<line x1="${edge.start.x}" y1="${edge.start.y}" x2="${edge.end.x}" y2="${edge.end.y}" stroke="black" stroke-width="${lineWidth}" stroke-linecap="round"/>`;
         } else if (edge.type === 'scalar') {
-            svg = `<line x1="${edge.start.x}" y1="${edge.start.y}" x2="${edge.end.x}" y2="${edge.end.y}" stroke="black" stroke-width="${lineWidth}" stroke-dasharray="10,5" stroke-linecap="round"/>`;
+            svg = `<line x1="${edge.start.x}" y1="${edge.start.y}" x2="${edge.end.x}" y2="${edge.end.y}" stroke="black" stroke-width="${lineWidth}" stroke-dasharray="${dashPattern(edge)}" stroke-linecap="round"/>`;
         } else {
-            // For gluon and boson, use path with bezier curves
-            const dx = edge.end.x - edge.start.x;
-            const dy = edge.end.y - edge.start.y;
-            const distance = Math.sqrt(dx * dx + dy * dy);
-            
-            if (edge.type === 'gluon') {
-                // Gluon continuous spiral
-                const loopRadius = 6;
-                const loopAdvance = 10;
-                const numLoops = Math.max(1, Math.floor(distance / loopAdvance));
-                
-                const ux = dx / distance;
-                const uy = dy / distance;
-                const perpX = -uy;
-                const perpY = ux;
-                
-                // Build polyline points for the spiral
-                const points: string[] = [];
-                const segments = numLoops * 16;
-                
-                for (let i = 0; i <= segments; i++) {
-                    const t = i / segments;
-                    const angle = t * numLoops * Math.PI * 2;
-                    
-                    const lineX = edge.start.x + dx * t;
-                    const lineY = edge.start.y + dy * t;
-                    
-                    const perpOffset = Math.sin(angle) * loopRadius;
-                    const depthOffset = Math.cos(angle) * loopRadius * 0.8;
-                    
-                    const x = lineX + perpX * perpOffset + ux * depthOffset;
-                    const y = lineY + perpY * perpOffset + uy * depthOffset;
-                    
-                    points.push(`${x},${y}`);
-                }
-                
-                svg = `<polyline points="${points.join(' ')}" fill="none" stroke="black" stroke-width="${lineWidth}" stroke-linecap="round" stroke-linejoin="round"/>`;
-            } else {
-                // Boson wave using polyline
-                const points: string[] = [];
-                for (let i = 0; i <= 100; i++) {
-                    const t = i / 100;
-                    const x = edge.start.x + dx * t;
-                    const y = edge.start.y + dy * t;
-                    const perpX = -dy / distance;
-                    const perpY = dx / distance;
-                    const amplitude = 10;
-                    const offset = amplitude * Math.sin(t * distance / 20 * Math.PI * 2);
-                    points.push(`${x + perpX * offset},${y + perpY * offset}`);
-                }
-                svg = `<polyline points="${points.join(' ')}" fill="none" stroke="black" stroke-width="${lineWidth}" stroke-linecap="round"/>`;
-            }
+            const points = curvePoints(edge).map(({ x, y }) => `${x},${y}`).join(' ');
+            svg = `<polyline points="${points}" fill="none" stroke="black" stroke-width="${lineWidth}" stroke-linecap="round" stroke-linejoin="round"/>`;
         }
         
         if (edge.showArrow) {
-            const midX = (edge.start.x + edge.end.x) / 2;
-            const midY = (edge.start.y + edge.end.y) / 2;
-            const angle = Math.atan2(edge.end.y - edge.start.y, edge.end.x - edge.start.x);
-            const arrowSize = 10;
-            const points = [
-                `${midX},${midY}`,
-                `${midX - arrowSize * Math.cos(angle - Math.PI / 6)},${midY - arrowSize * Math.sin(angle - Math.PI / 6)}`,
-                `${midX - arrowSize * Math.cos(angle + Math.PI / 6)},${midY - arrowSize * Math.sin(angle + Math.PI / 6)}`
-            ];
-            svg += `<polygon points="${points.join(' ')}" fill="black"/>`;
+            const points = arrowPoints(edge).map(({ x, y }) => `${x},${y}`).join(' ');
+            svg += `<polygon points="${points}" fill="black"/>`;
         }
         
         return svg;
@@ -894,7 +992,17 @@ const FeynmanDiagram = () => {
             <h1>Feynman Diagram Editor</h1>
             
             <Container>
-                <Sidebar>
+                <PhoneToolbar>
+                    {/* Shows what one finger currently does */}
+                    <ToolButton aria-label="Menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+                        ☰ {currentTool === 'draw' ? selectedEdgeType : currentTool}
+                    </ToolButton>
+                    <ToolButton onClick={() => undoOrRedo(false)}>Undo</ToolButton>
+                    <ToolButton onClick={() => undoOrRedo(true)}>Redo</ToolButton>
+                    <ToolButton disabled={selection.length === 0} onClick={deleteSelection}>Delete</ToolButton>
+                </PhoneToolbar>
+                {menuOpen && <MenuBackdrop onClick={() => setMenuOpen(false)} />}
+                <Sidebar $open={menuOpen}>
                     <ToolSection>
                         <SectionTitle>Tool</SectionTitle>
                         <ToolButton
@@ -977,8 +1085,12 @@ const FeynmanDiagram = () => {
                                 type="number"
                                 min="8"
                                 max="48"
-                                value={fontSize}
-                                onChange={(e) => setFontSize(Number(e.target.value))}
+                                defaultValue={fontSize}
+                                // The value is empty if the text is not a number, then the last valid size is kept
+                                onChange={(e) => {
+                                    if (e.target.value) setFontSize(Math.min(48, Math.max(8, Number(e.target.value))));
+                                }}
+                                onBlur={(e) => { e.target.value = String(fontSize); }}
                             />
                         </NumberControl>
                     </ToolSection>
@@ -992,8 +1104,12 @@ const FeynmanDiagram = () => {
                                 type="number"
                                 min="1"
                                 max="10"
-                                value={lineWidth}
-                                onChange={(e) => setLineWidth(Number(e.target.value))}
+                                defaultValue={lineWidth}
+                                // The value is empty if the text is not a number, then the last valid thickness is kept
+                                onChange={(e) => {
+                                    if (e.target.value) setLineWidth(Math.min(10, Math.max(1, Number(e.target.value))));
+                                }}
+                                onBlur={(e) => { e.target.value = String(lineWidth); }}
                             />
                         </NumberControl>
                     </ToolSection>
@@ -1003,23 +1119,26 @@ const FeynmanDiagram = () => {
                             Export to SVG
                         </ExportButton>
                     </ToolSection>
+
+                    <PhoneOnly>
+                        <p>Move and zoom with two fingers. To edit a text, choose Add Text and tap it.</p>
+                        {/* The drawing area covers the links to the other pages */}
+                        <Link to="/">← Back to the website</Link>
+                    </PhoneOnly>
                 </Sidebar>
 
-                <CanvasContainer>
+                <CanvasContainer onPointerDownCapture={handleFingerDown} onPointerMoveCapture={handleFingerMove}>
                     <Canvas
                         ref={canvasRef}
                         style={{ cursor: currentTool !== 'select' ? 'crosshair' : hoveringEdge ? 'move' : 'default' }}
-                        onMouseDown={handleCanvasMouseDown}
-                        onMouseMove={handleCanvasMouseMove}
-                        onMouseUp={handleCanvasMouseUp}
+                        onPointerDown={handleCanvasPointerDown}
+                        onPointerMove={handleCanvasPointerMove}
+                        onPointerUp={handleCanvasPointerUp}
+                        onClick={handleCanvasClick}
                         // Cancel the edge being drawn, since the mouse may be released outside of the canvas
-                        onMouseLeave={() => {
-                            setIsDrawing(false);
-                            setStartPoint(null);
-                            setEndPoint(null);
-                        }}
+                        onPointerLeave={stopDrawing}
                     />
-                    <TextOverlay ref={overlayRef}>
+                    <TextOverlay ref={overlayRef} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
                         {textBoxes.map(textBox => (
                             <MathTextBox
                                 key={textBox.id}
@@ -1027,9 +1146,9 @@ const FeynmanDiagram = () => {
                                 $fontSize={fontSize}
                                 $selected={selection.includes(textBox.id)}
                                 $tool={currentTool}
-                                onMouseDown={(e) => {
+                                onPointerDown={(e) => {
                                     if (currentTool === 'select' && editingText !== textBox.id) {
-                                        handleElementMouseDown(e, textBox.id);
+                                        handleElementPointerDown(e, textBox.id);
                                     }
                                 }}
                                 onClick={() => {
@@ -1048,7 +1167,7 @@ const FeynmanDiagram = () => {
                                     <TextInput
                                         autoFocus
                                         value={textBox.text}
-                                        placeholder="Enter text or LaTeX (e.g., $E = mc^2$ or $\\nu$)"
+                                        placeholder="Enter LaTeX (e.g., E = mc^2 or \nu)"
                                         onChange={(e) => updateTextBox(textBox.id, e.target.value)}
                                         onBlur={() => finishEditing(textBox.id)}
                                         onKeyDown={(e) => {
@@ -1058,11 +1177,18 @@ const FeynmanDiagram = () => {
                                             e.stopPropagation();
                                         }}
                                         onClick={(e) => e.stopPropagation()}
+                                        // Same size at every zoom, and moved to the left if it would not fit in the drawing area
+                                        style={{
+                                            transform: `scale(${1 / view.zoom}) translateX(${Math.min(0, containerSize.width - 225 - view.x - textBox.position.x * view.zoom)}px)`
+                                        }}
                                     />
                                 ) : textBox.text ? (
                                     // Keyed by the text so that a new element is typeset when undo/redo changes it,
                                     // since MathJax replaces the text node that React would otherwise update
-                                    <p key={textBox.text} className="mathjax-content">{'$' + textBox.text + '$'}</p>
+                                    // Text that marks its math with $ by itself is wrapped in \text, so that it stays one math object
+                                    <p key={textBox.text} className="mathjax-content">
+                                        {textBox.text.includes('$') ? `$\\text{${textBox.text}}$` : `$${textBox.text}$`}
+                                    </p>
                                 ) : <></>}
                             </MathTextBox>
                         ))}
