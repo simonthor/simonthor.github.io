@@ -23,6 +23,7 @@ const pagePaths: PagePath[] = [
     {path: '/programming', image: 'earth'},
     {path: '/research', image: 'mars'},
     {path: '/fractals', image: 'saturn'},
+    {path: '/games', image: 'uranus'},
     {path: '/ai-os'}
 ];
 

@@ -23,23 +23,30 @@
     {
         "text": "Research",
         "href": "/research",
-        "radius": 45,
+        "radius": 41,
         "height": 3,
         "image": "mars"
     },
     {
         "text": "Tips",
         "href": "/tips",
-        "radius": 65,
+        "radius": 55,
         "height": 6,
         "image": "jupiter"
     },
     {
         "text": "Fractal explorer",
         "href": "/fractals",
-        "radius": 90,
+        "radius": 75,
         "height": 4.5,
         "width-rel": 2.08,
         "image": "saturn"
+    },
+    {
+        "text": "Games",
+        "href": "/games",
+        "radius": 92,
+        "height": 3.5,
+        "image": "uranus"
     }
 ]
