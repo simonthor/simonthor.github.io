@@ -12,7 +12,7 @@ const Games = () => {
                 />
                 <div style={{flex: '1 1 300px'}}>
                     <h2><a href="/fractal-firework.html">Fractal Fireworks</a></h2>
-                    <p>A small New Years-themed game, where you play as a balloon and have to avoid the fireworks. The fireworks are fractal-shaped!</p>
+                    <p>A small New Years-themed game, where you play as a balloon and have to avoid the fireworks. The fireworks are fractal-shaped, which are all generated in real-time!</p>
                     <p>There are several other surprises, but you will have to find out what they are by playing.</p>
                     <p>Supports single-player (desktop and mobile), two-player and PvP (desktop only, since it requires a keyboard).</p>
                 </div>
