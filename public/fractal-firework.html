@@ -1,0 +1,1913 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fractal fireworks</title>
+<meta name="claude:search" content="A browser game. For one or two players. You steer a red balloon through the night sky over Stockholm and dodge fireworks that fly in from every side and burst into procedurally generated fractals: Koch snowflakes, Mandelbrot and Julia sets, dragon curves, ferns and more, coloured with matplotlib colormaps. Fireworks come in waves that get harder, with harmless star showers in between, a surprise now and then, and a trip to space among satellites, rockets and missiles that ends under the northern lights in Umeå. Two players can also fight each other (PvP) by capturing fractals and firing them. Dodge game, survival arcade, bullet hell.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;color-scheme:dark;background:#0a1430;color:#fff4ea;
+  font:17px/1.5 "Avenir Next",Avenir,"URW Gothic","Century Gothic",Futura,"Trebuchet MS",sans-serif;
+  user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+#fire,#front{pointer-events:none}
+header{position:fixed;inset:0 0 auto;padding:14px 18px;display:flex;align-items:center;gap:16px;pointer-events:none}
+#score,#score2{font-size:34px;line-height:1;font-variant-numeric:tabular-nums;min-width:2.6em}
+#score2{text-align:right}
+#wave{font-size:14px;line-height:1.2;margin-top:4px;color:#e5cfd0}
+#lives,#lives2{display:flex;gap:6px}
+#lives{flex:1}
+:is(#lives,#lives2) svg{width:22px;height:34px;transition:opacity .3s,transform .3s}
+:is(#lives,#lives2) svg.gone{opacity:.22;transform:scale(.8)}
+button{font:inherit;color:inherit;cursor:pointer;border:0;border-radius:99px;min-height:44px;pointer-events:auto}
+header button{width:44px;background:rgba(255,244,234,.14);display:grid;place-items:center;padding:0}
+header button:hover{background:rgba(255,244,234,.26)}
+header button svg{width:22px;height:22px;fill:currentColor}
+button:focus-visible{outline:3px solid #fff4ea;outline-offset:3px}
+main{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;gap:14px;padding:70px 24px 24px;
+  background:radial-gradient(ellipse 620px 400px at center,rgba(16,13,38,.74),rgba(16,13,38,.42) 60%,transparent);pointer-events:none}
+main[hidden]{display:none}
+h1{margin:0;font-size:clamp(36px,8vw,60px);line-height:1.05;font-weight:600;letter-spacing:-.02em}
+main p{margin:0;max-width:31em;text-wrap:balance}
+#hero{height:clamp(120px,24vh,200px);animation:bob 5s ease-in-out infinite alternate}
+body:not([data-mode=title]) #hero,body[data-mode=title] :is(#score,#wave,#lives),body:is([data-mode=title],[data-players='1']) :is(#score2,#lives2),body:not([data-mode=play]) #pause,body[data-mode=paused] :is(#two,#pvp){display:none}
+@media(hover:none){.two{display:none}}        /* two players need a keyboard */
+body[data-mode=title] header{justify-content:flex-end}
+@keyframes bob{from{transform:translateY(-6px) rotate(-3deg)}to{transform:translateY(8px) rotate(3deg)}}
+@media(prefers-reduced-motion:reduce){#hero{animation:none}}
+@media(max-height:740px){body #hero{display:none}main{gap:6px;padding-block:12px}main p{max-width:44em}h1{font-size:clamp(30px,8vw,40px)}.start{margin-top:0}}
+#how{font-size:15px;color:#e5cfd0}
+label{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;font-size:15px;cursor:pointer;pointer-events:auto}
+#names{width:20px;height:20px;margin:0;accent-color:#e3202b;cursor:pointer}
+#names:focus-visible{outline:3px solid #fff4ea;outline-offset:3px}
+body:has(#names:not(:checked)) #popper{display:none}
+.start{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:8px}
+.start button{color:#fff;font-size:20px;padding:10px 34px}
+#go{background:#e3202b}
+#go:hover{background:#f43a41}
+#two{background:#1f6fe0}
+#two:hover{background:#3b86f2}
+#pvp{background:linear-gradient(105deg,#e3202b 50%,#1f6fe0 50%)}
+#pvp:hover{background:linear-gradient(105deg,#f43a41 50%,#3b86f2 50%)}
+</style>
+</head>
+<body data-mode="title">
+<canvas id="sky"></canvas>
+<canvas id="fire"></canvas>
+<canvas id="front"></canvas>
+<header>
+  <div><div id="score" aria-label="Score">0</div><div id="wave"></div></div>
+  <div id="lives" aria-label="Balloons left"></div>
+  <div id="lives2" aria-label="Balloons left for blue"></div>
+  <div id="score2" aria-label="Score of blue">0</div>
+  <button id="sound" aria-label="Sound on or off" title="Sound (M)"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l6 5V4L7 9z"/><path id="waves" d="M16 7.5a6 6 0 0 1 0 9M18.5 4.5a10 10 0 0 1 0 15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  <button id="pause" aria-label="Pause" title="Pause (P)"><svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+</header>
+<main id="panel">
+  <svg id="hero" viewBox="-16 -15 32 46" aria-hidden="true"><defs><radialGradient id="red" cx=".32" cy=".26" r=".8"><stop offset="0" stop-color="#ff6a5c"/><stop offset=".4" stop-color="#f0242e"/><stop offset="1" stop-color="#a80d1c"/></radialGradient></defs><path d="M0 14q-4 5 0 9t-1 7" stroke="#fff4ea" stroke-width=".7" fill="none"/><path d="M0 12l-2.2 3h4.4z" fill="#b3121f"/><path d="M0 13C-5.5 10-10.2 4.5-10.2-1.2-10.2-7.2-5.6-11.6 0-11.6S10.2-7.2 10.2-1.2C10.2 4.5 5.5 10 0 13Z" fill="url(#red)"/><ellipse cx="-4.5" cy="-5.8" rx="1.3" ry="2.7" transform="rotate(34 -4.5 -5.8)" fill="#fff" opacity=".8"/></svg>
+  <h1 id="head">Fractal fireworks</h1>
+  <p id="text">You are the red balloon. Keep clear of the rockets and of the glowing fractals they burst into. Once the sparks start to fall, they are harmless.</p>
+  <p id="how">Move with the mouse, the arrow keys or WASD. On a touch screen, drag anywhere. Slip closely past a fractal for 50 extra points, catch the golden star, and when someone offers you a lift, hop on. Fly in circles until your string has swung around you twice, and you are faster for a while. <span class="two">With two players, red flies with WASD and blue with the arrow keys. In PvP, slipping closely past a fractal captures it, and you fire it at the other balloon with Space (red) or Enter (blue).</span></p>
+  <label><input type="checkbox" id="names" checked>Show fractal names</label>
+  <div class="start"><button id="go">1 player</button><button id="two" class="two">2 players</button><button id="pvp" class="two">PvP</button></div>
+</main>
+
+<!-- The fractals are computed in a web worker, so that a heavy one never makes the game stutter.
+     Each fractal is a list of points [x, y, colour value]; every point becomes one spark. -->
+<script type="text/plain" id="fractal-worker">
+const SPARKS = 14000, TAU = 2 * Math.PI;
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = list => list[Math.floor(Math.random() * list.length)];
+const POWERS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+const num = v => (v < 0 ? '−' : '') + Math.abs(v).toFixed(3);
+
+// Spread points evenly along line segments [x0, y0, x1, y1, colour at start, colour at end].
+function alongSegments(segments, n = SPARKS) {
+  let total = 0, carry = 0;
+  for (const s of segments) total += Math.hypot(s[2] - s[0], s[3] - s[1]);
+  const step = total / n, points = [];
+  for (const [x0, y0, x1, y1, v0, v1] of segments) {
+    const length = Math.hypot(x1 - x0, y1 - y0);
+    for (; carry < length; carry += step) {
+      const f = carry / length;
+      points.push([x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, v0 + (v1 - v0) * f]);
+    }
+    carry -= length;
+  }
+  return points;
+}
+
+// L-system: rewrite the axiom, then walk it as a turtle. F, A and B draw, + and - turn, | turns around.
+function lSystem(axiom, rules, degrees, depth, copies = 1) {
+  let word = axiom;
+  for (let i = 0; i < depth; i++) word = word.replace(/[A-Z]/g, c => rules[c] ?? c);
+  const segments = [], turn = degrees * Math.PI / 180, draws = rules.draw ?? 'F';
+  let x = 0, y = 0, angle = 0;
+  for (const c of word) {
+    if (c === '+') angle += turn;
+    else if (c === '-') angle -= turn;
+    else if (c === '|') angle += Math.PI;
+    else if (draws.includes(c)) {
+      const nx = x + Math.cos(angle), ny = y + Math.sin(angle);
+      segments.push([x, y, nx, ny]);
+      x = nx; y = ny;
+    }
+  }
+  segments.forEach((s, i) => s.push(i / segments.length, (i + 1) / segments.length));
+  const points = alongSegments(segments, SPARKS / copies), all = [];
+  for (let k = 0; k < copies; k++) {        // copies turned around the starting point
+    const c = Math.cos(k * TAU / copies), s = Math.sin(k * TAU / copies);
+    for (const [px, py, v] of points) all.push([c * px - s * py, s * px + c * py, copies > 1 ? (k + v) / copies : v]);
+  }
+  return all;
+}
+
+// Points come in as [x, y, iteration count, optional colour]. Keep more of them where the count is high,
+// which is close to the fractal boundary, and drop the featureless outside.
+function denseAtBoundary(points, skip = 0.3) {
+  points.sort((a, b) => a[2] - b[2]);
+  const kept = [];
+  points.forEach(([x, y, count, colour], i) => {
+    const rank = (i / points.length - skip) / (1 - skip);
+    if (rank > 0 && Math.random() < 0.12 + rank * rank) kept.push([x, y, colour ?? rank]);
+  });
+  return kept;
+}
+
+// z -> z^power + c on a jittered grid inside a disc. With `julia` c is fixed, otherwise c is the pixel.
+function escapeTime({ cx = 0, cy = 0, half, power = 2, julia, ship = false, limit = 90, skip, side = 320 }) {
+  const points = [];
+  for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
+    const u = (i + Math.random()) / side * 2 - 1, v = (j + Math.random()) / side * 2 - 1;
+    if (u * u + v * v > 1) continue;
+    const px = cx + u * half, py = cy + v * half;
+    let zx = julia ? px : 0, zy = julia ? py : 0, n = 0;
+    const kx = julia ? julia[0] : px, ky = julia ? julia[1] : py;
+    while (n < limit && zx * zx + zy * zy < 64) {
+      if (ship) { zx = Math.abs(zx); zy = Math.abs(zy); }
+      let ax = zx, ay = zy;
+      for (let p = 1; p < power; p++) { const t = ax * zx - ay * zy; ay = ax * zy + ay * zx; ax = t; }
+      zx = ax + kx; zy = ay + ky; n++;
+    }
+    if (n < limit) points.push([u, v, n - Math.log(Math.log(zx * zx + zy * zy) / Math.log(64)) / Math.log(power)]);
+  }
+  return denseAtBoundary(points, skip);
+}
+
+// A point on the edge of the main body of the Mandelbrot set of z^power + c: c = z - z^power
+// with |z| = power^(-1/(power-1)). Constants c near that edge give the most intricate Julia sets.
+function edgeConstant(power, angle, scale) {
+  const r = power ** (-1 / (power - 1));
+  return [scale * (r * Math.cos(angle) - r ** power * Math.cos(power * angle)),
+          scale * (r * Math.sin(angle) - r ** power * Math.sin(power * angle))];
+}
+
+const juliaName = (power, c) => `Julia set of z${POWERS[power]} + c, c = ${num(c[0])} ${c[1] < 0 ? '−' : '+'} ${num(Math.abs(c[1]))}i`;
+
+// Sparks on circles [curvature, curvature * x, curvature * y], coloured by curvature.
+function onCircles(circles) {
+  const total = circles.reduce((s, c) => s + 1 / Math.abs(c[0]), 0), points = [];
+  for (const [k, kx, ky] of circles) {
+    const n = Math.max(6, SPARKS / Math.abs(k) / total), v = Math.log(Math.abs(k)) / Math.log(70);
+    for (let i = 0; i < n; i++) points.push([(kx + Math.cos(i * TAU / n)) / k, (ky + Math.sin(i * TAU / n)) / k, v]);
+  }
+  return points;
+}
+
+// Move the middle of the points to the origin, unless they are drawn around it, and scale them to the unit disc.
+function fit(points, recentre = true) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, reach = 0;
+  for (const [x, y] of points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const mx = recentre ? (x0 + x1) / 2 : 0, my = recentre ? (y0 + y1) / 2 : 0;
+  for (const [x, y] of points) reach = Math.max(reach, Math.hypot(x - mx, y - my));
+  return points.map(([x, y, v]) => [(x - mx) / reach, (y - my) / reach, v]);
+}
+
+const fractals = {
+  koch() {
+    const [name, axiom, rule, angle, depth] = pick([
+      ['Koch snowflake', 'F--F--F', 'F+F--F+F', 60, 4],
+      ['Koch snowflake', 'F--F--F', 'F+F--F+F', 60, 4],
+      ['Koch antisnowflake', 'F--F--F', 'F-F++F-F', 60, 4],
+      ['Quadratic Koch curve', 'F-F-F-F', 'F+F-F-F+F', 90, 3]]);
+    const outline = lSystem(axiom, { F: rule }, angle, depth);
+    // Nested snowflakes, each turned by half a corner, so the inside is filled too.
+    const mx = outline.reduce((s, p) => s + p[0], 0) / outline.length, my = outline.reduce((s, p) => s + p[1], 0) / outline.length;
+    const rings = pick([2, 3, 4]), shrink = angle === 60 ? 1 / Math.sqrt(3) : 0.6, points = [];
+    for (let k = 0; k < rings; k++) {
+      const s = shrink ** k, c = Math.cos(k * angle / 2 * Math.PI / 180) * s, d = Math.sin(k * angle / 2 * Math.PI / 180) * s;
+      for (const [x, y, v] of outline) if (Math.random() < s)
+        points.push([c * (x - mx) - d * (y - my), d * (x - mx) + c * (y - my), (k + Math.abs(2 * v - 1)) / rings]);
+    }
+    return [name, points];
+  },
+  mandelbrot(whole) {
+    if (whole || Math.random() < 0.55) return ['Mandelbrot set', escapeTime({ cx: -0.65, half: 1.5, limit: 120, skip: 0.42 })];
+    // Look at 60 random places on a coarse grid and zoom into the one where the iteration counts vary most.
+    let spot, most = 0;
+    for (let k = 0; k < 60; k++) {
+      const [x, y] = edgeConstant(2, rand(0, TAU), rand(0.98, 1.15)), half = 10 ** rand(-2.6, -1.3), logs = [];
+      for (let i = 0; i < 256; i++) {
+        const cx = x + (i % 16 / 7.5 - 1) * half, cy = y + ((i >> 4) / 7.5 - 1) * half;
+        let zx = 0, zy = 0, n = 0;
+        for (; n < 200 && zx * zx + zy * zy < 4; n++) [zx, zy] = [zx * zx - zy * zy + cx, 2 * zx * zy + cy];
+        if (n < 200) logs.push(Math.log(n));
+      }
+      if (logs.length < 190) continue;        // too much of the view is inside the set, where there are no sparks
+      const mean = logs.reduce((a, b) => a + b) / logs.length, spread = logs.reduce((a, b) => a + (b - mean) ** 2, 0) / logs.length;
+      if (spread > most) { most = spread; spot = { cx: x, cy: y, half }; }
+    }
+    if (!spot) return fractals.mandelbrot();
+    return [`Mandelbrot set, ${Math.round(1.5 / spot.half)}× zoom`, escapeTime({ ...spot, limit: 260, skip: 0 })];
+  },
+  julia() {
+    const power = pick([2, 2, 2, 3, 4, 5]), c = edgeConstant(power, rand(0.3, TAU - 0.3), rand(0.99, 1.06));
+    return [juliaName(power, c), escapeTime({ half: power === 2 ? 1.6 : 1.3, power, julia: c, limit: 110, skip: 0.4 })];
+  },
+  burningShip() {
+    return ['Burning Ship', escapeTime(pick([
+      { cx: -1.755, cy: -0.03, half: 0.055, ship: true, limit: 140, skip: 0.3 },
+      { cx: -0.45, cy: -0.5, half: 1.6, ship: true, limit: 120, skip: 0.42 }]))];
+  },
+  newton() {
+    const n = pick([3, 4, 5, 6]), side = 260, points = [];
+    for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
+      const u = (i + Math.random()) / side * 2 - 1, v = (j + Math.random()) / side * 2 - 1;
+      if (u * u + v * v > 1) continue;
+      let x = u * 1.6, y = v * 1.6, count = 0, move = 1;
+      for (; count < 40 && move > 1e-6; count++) {        // z -> z - z/n + 1 / (n z^(n-1))
+        let wx = x, wy = y;
+        for (let p = 2; p < n; p++) { const t = wx * x - wy * y; wy = wx * y + wy * x; wx = t; }
+        const w2 = n * (wx * wx + wy * wy) + 1e-12, dx = -x / n + wx / w2, dy = -y / n - wy / w2;
+        x += dx; y += dy; move = dx * dx + dy * dy;
+      }
+      const root = (Math.round(Math.atan2(y, x) / (TAU / n)) + n) % n;
+      points.push([u, v, count + Math.random(), (root + Math.min(count / 16, 0.95)) / n]);
+    }
+    return [`Newton fractal of z${POWERS[n]} − 1`, denseAtBoundary(points, 0.35)];
+  },
+  sierpinski(n = pick([3, 3, 5, 6, 8])) {        // 8 means the square carpet
+    let corners = [], ratio, name;
+    if (n === 8) {
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (i || j) corners.push([i, j]);
+      ratio = 1 / 3; name = 'Sierpiński carpet';
+    } else {
+      corners = Array.from({ length: n }, (_, i) => [Math.cos(i * TAU / n), Math.sin(i * TAU / n)]);
+      let sum = 0;        // the copies at the corners touch if they are 1 / (2 sum) times as large
+      for (let k = 0; k <= Math.floor(n / 4); k++) sum += Math.cos(k * TAU / n);
+      ratio = 1 / (2 * sum);
+      name = 'Sierpiński ' + ({ 3: 'triangle', 5: 'pentagon', 6: 'hexagon' }[n] ?? `${n}-gon`);
+    }
+    const points = [];
+    let x = 0, y = 0, v = 0;
+    for (let i = -20; i < SPARKS; i++) {        // chaos game
+      const k = Math.floor(Math.random() * corners.length);
+      x = corners[k][0] + (x - corners[k][0]) * ratio; y = corners[k][1] + (y - corners[k][1]) * ratio;
+      v = 0.35 * v + 0.65 * k / (corners.length - 1);
+      if (i >= 0) points.push([x, y, v]);
+    }
+    return [name, points];
+  },
+  curve() {
+    return pick([
+      () => ['Heighway dragon', lSystem('FX', { X: 'X+YF+', Y: '-FX-Y' }, 90, 10, pick([2, 4]))],
+      () => ['Gosper curve', lSystem('A', { A: 'A-B--B+A++AA+B-', B: '+A-BB--B-A++A+B', draw: 'AB' }, 60, 4)],
+      () => ['Lévy C curve', lSystem('F', { F: '+F--F+' }, 45, 10, pick([2, 4]))],
+      () => ['Hilbert curve', lSystem('A', { A: '+BF-AFA-FB+', B: '-AF+BFB+FA-' }, 90, 5)],
+      () => ['Pentaflake', lSystem('F++F++F++F++F', { F: 'F++F++F|F-F++F' }, 36, 4)],
+      () => ['Sierpiński arrowhead curve', lSystem('A', { A: 'B-A-B', B: 'A+B+A', draw: 'AB' }, 60, 6, pick([1, 6]))]])();
+  },
+  fern() {
+    const arms = pick([3, 4, 5, 6]), bend = rand(-0.07, 0.07), points = [];
+    let x = 0, y = 0;
+    for (let i = -20; i < SPARKS; i++) {
+      const r = Math.random();
+      [x, y] = r < 0.02 ? [0, 0.16 * y]
+        : r < 0.86 ? [0.85 * x + bend * y, -bend * x + 0.85 * y + 1.6]
+        : r < 0.93 ? [0.2 * x - 0.26 * y, 0.23 * x + 0.22 * y + 1.6]
+        : [-0.15 * x + 0.28 * y, 0.26 * x + 0.24 * y + 0.44];
+      const a = Math.floor(Math.random() * arms) * TAU / arms;
+      if (i >= 0) points.push([Math.cos(a) * x - Math.sin(a) * y, Math.sin(a) * x + Math.cos(a) * y, Math.hypot(x, y) / 10]);
+    }
+    return ['Barnsley fern', points];
+  },
+  tree() {
+    const trunks = pick([3, 4, 5, 6]), forks = pick([2, 2, 3]), depth = forks === 2 ? 8 : 5;
+    const spread = rand(0.3, 1.1), shrink = rand(0.62, 0.78), lean = rand(-0.2, 0.2), segments = [];
+    const grow = (x, y, angle, length, level) => {
+      const nx = x + Math.cos(angle) * length, ny = y + Math.sin(angle) * length;
+      segments.push([x, y, nx, ny, level / depth, (level + 1) / depth]);
+      if (level + 1 < depth) for (let k = 0; k < forks; k++)
+        grow(nx, ny, angle + lean + spread * (2 * k / (forks - 1) - 1), length * shrink, level + 1);
+    };
+    for (let k = 0; k < trunks; k++) grow(0, 0, k * TAU / trunks, 1, 0);
+    return ['Fractal tree', alongSegments(segments)];
+  },
+  apollonian() {
+    // Circles as [curvature, curvature * x, curvature * y]. The fifth circle follows from the other four
+    // by Descartes' theorem: new = 2 (a + b + c) - old, for all three numbers.
+    const r = rand(0.36, 0.5), k1 = 1 / r, k2 = 1 / (1 - r), circles = [];
+    const start = [[-1, 0, 0], [k1, -k1 * (1 - r), 0], [k2, k2 * r, 0]];
+    const sum = -k1 * (1 - r) + k2 * r;
+    start.push([k1 + k2 - 1, sum, 2]);
+    const nest = (four, skip, level) => {
+      for (let i = 0; i < 4; i++) if (i !== skip) {
+        const others = four.filter((_, j) => j !== i);
+        const next = [0, 1, 2].map(m => 2 * (others[0][m] + others[1][m] + others[2][m]) - four[i][m]);
+        if (next[0] > 70) continue;
+        circles.push(next);
+        nest(four.map((c, j) => j === i ? next : c), i, level + 1);
+      }
+    };
+    circles.push(...start);
+    nest(start, -1, 1);
+    return ['Apollonian gasket', onCircles(circles)];
+  },
+  deJong() {
+    for (;;) {
+      const [a, b, c, d] = [rand(-2.7, 2.7), rand(-2.7, 2.7), rand(-2.7, 2.7), rand(-2.7, 2.7)], points = [], cells = new Set();
+      let x = 0.1, y = 0.1;
+      for (let i = -50; i < SPARKS; i++) {
+        const nx = Math.sin(a * y) - Math.cos(b * x), ny = Math.sin(c * x) - Math.cos(d * y);
+        if (i >= 0) { points.push([nx, ny, 0.5 + Math.atan2(ny - y, nx - x) / TAU]); cells.add(Math.floor(nx * 25) * 1000 + Math.floor(ny * 25)); }
+        x = nx; y = ny;
+      }
+      if (cells.size > 2200) return ['de Jong attractor', points];        // reject the ones that settle on a few points
+    }
+  },
+  dla() {
+    // Random walkers that stick to the cluster at first contact.
+    const side = 241, mid = 120, taken = new Int32Array(side * side).fill(-1), segments = [], goal = 2600;
+    taken[mid * side + mid] = 0;
+    let reach = 1;
+    while (segments.length < goal && reach < mid - 8) {
+      const a = rand(0, TAU);
+      let x = Math.round(mid + (reach + 3) * Math.cos(a)), y = Math.round(mid + (reach + 3) * Math.sin(a));
+      for (;;) {
+        const near = [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1], [x + 1, y + 1], [x - 1, y - 1], [x + 1, y - 1], [x - 1, y + 1]].find(([i, j]) => taken[j * side + i] >= 0);
+        if (near) {
+          taken[y * side + x] = 1;
+          const far = Math.hypot(x - mid, y - mid);
+          reach = Math.max(reach, far);
+          segments.push([near[0], near[1], x, y, far / mid, far / mid]);
+          break;
+        }
+        const [dx, dy] = pick([[1, 0], [-1, 0], [0, 1], [0, -1]]);
+        x += dx; y += dy;
+        if (Math.hypot(x - mid, y - mid) > reach + 7) break;        // wandered off: start a new walker
+      }
+    }
+    for (const s of segments) { s[4] *= mid / reach; s[5] *= mid / reach; }
+    return ['Diffusion-limited aggregation', alongSegments(segments)];
+  },
+};
+
+// Fractals for the dive, drawn around an empty middle. The game nests copies of them. Three sorts:
+// a closed wall, into which the game cuts one hole per layer; a ring of `gates` separate fractals with gaps between them;
+// and a `spiral`, of which each layer continues the arms of the one around it.
+const dives = {
+  koch: () => ['Koch snowflake', fit(lSystem('F--F--F', { F: 'F+F--F+F' }, 60, 4))],
+  gosper: () => ['Gosper island', fit(lSystem('F+F+F+F+F+F', { F: 'F+F-F' }, 60, 5))],
+  sierpinski: () => fractals.sierpinski(pick([10, 11, 12])),
+  julia() {
+    // With c well inside the main body of the Mandelbrot set the Julia set is one closed curve.
+    // Going backwards, z -> (z - c)^(1/power) with a random root, lands on it.
+    const power = pick([2, 3, 4, 5]), c = edgeConstant(power, rand(0, TAU), rand(0.6, 0.9)), points = [];
+    let x = 1, y = 0;
+    for (let i = -60; i < SPARKS; i++) {
+      const length = Math.hypot(x - c[0], y - c[1]) ** (1 / power), angle = (Math.atan2(y - c[1], x - c[0]) + TAU * Math.floor(Math.random() * power)) / power;
+      x = length * Math.cos(angle); y = length * Math.sin(angle);
+      if (i >= 0) points.push([x, y, 1 - Math.abs(angle / Math.PI % 2 - 1)]);
+    }
+    return [juliaName(power, c), points];
+  },
+  multibrot() {        // only the part close to the edge of the set
+    const power = pick([5, 6, 7, 8]);
+    return [`Multibrot set of z${POWERS[power]} + c`, escapeTime({ half: 1.22, power, limit: 50, skip: 0.8, side: 520 })];
+  },
+  steiner() {
+    // n circles that touch each other and two concentric circles. The gaps are filled with ever smaller touching circles.
+    const n = pick([10, 11, 12]), s = Math.sin(Math.PI / n), q = (1 - s) / (1 + s), k = 2 / (1 - q), circles = [[-1, 0, 0], [1 / q, 0, 0]], one = [];
+    const link = i => [k, k * (1 + q) / 2 * Math.cos(i * TAU / n), k * (1 + q) / 2 * Math.sin(i * TAU / n)];
+    const fill = (a, b, c) => {        // the circle between three touching ones, by Descartes' theorem with complex centres
+      const k = a[0] + b[0] + c[0] + 2 * Math.sqrt(a[0] * b[0] + b[0] * c[0] + c[0] * a[0]);
+      if (k > 110) return;
+      let re = 0, im = 0;
+      for (const [p, q] of [[a, b], [b, c], [c, a]]) { re += p[1] * q[1] - p[2] * q[2]; im += p[1] * q[2] + p[2] * q[1]; }
+      const size = 2 * Math.sqrt(Math.hypot(re, im)), angle = Math.atan2(im, re) / 2, x = a[1] + b[1] + c[1], y = a[2] + b[2] + c[2];
+      const [d] = [1, -1].map(sign => {
+        const d = [k, x + sign * size * Math.cos(angle), y + sign * size * Math.sin(angle)];
+        const miss = [a, b, c].reduce((sum, o) => sum + Math.abs(Math.hypot(d[1] / k - o[1] / o[0], d[2] / k - o[2] / o[0]) - Math.abs(1 / k + 1 / o[0])), 0);
+        return { d, miss };
+      }).sort((p, q) => p.miss - q.miss).map(o => o.d);
+      one.push(d);
+      fill(a, b, d); fill(b, c, d); fill(c, a, d);
+    };
+    fill(circles[0], link(0), link(1)); fill(circles[1], link(0), link(1));
+    one.push(link(0));
+    for (let i = 0; i < n; i++) {
+      const c = Math.cos(i * TAU / n), s = Math.sin(i * TAU / n);
+      for (const [k, x, y] of one) circles.push([k, c * x - s * y, s * x + c * y]);
+    }
+    return ['Apollonian gasket in a Steiner chain', onCircles(circles)];
+  },
+  ring() {
+    const gates = pick([4, 5, 5, 6]), size = { 4: 0.28, 5: 0.26, 6: 0.23 }[gates];
+    const kind = pick(['mandelbrot', 'mandelbrot', 'koch', 'julia', 'burningShip', 'sierpinski', 'curve', 'fern', 'tree', 'apollonian', 'newton', 'dla']);
+    const [name, one] = fractals[kind](kind === 'mandelbrot' || undefined), tilt = rand(0, TAU), points = [];
+    const copy = fit(one);
+    for (let i = 0; i < gates; i++) {
+      const a = i * TAU / gates, c = Math.cos(a + tilt) * size, s = Math.sin(a + tilt) * size;
+      for (const [x, y, v] of copy) if (Math.random() < SPARKS / gates / copy.length)
+        points.push([Math.cos(a) * (1 - size) + c * x - s * y, Math.sin(a) * (1 - size) + s * x + c * y, v]);
+    }
+    return [`${gates} × ${name}`, points, { gates }];
+  },
+  spiral() {
+    // The exponential function turns a slanted line in the plane (log of the radius, angle) into a spiral.
+    // Here two such lines are replaced by Koch curves, with a spike on either side that reaches into the channel.
+    const ratio = 0.4, long = Math.log(ratio), turn = long / 0.35 * pick([1, -1]), length = Math.hypot(long, turn), points = [];
+    const along = [long / length, turn / length], across = [-along[1], along[0]], channel = Math.PI * Math.abs(along[0]);
+    const curve = lSystem('F', { F: 'F+F--F+F' }, 60, 4).map(([x, y]) => [x / 81, y / 81]);
+    const strips = [0, 1, 2].map(i => [i / 3 * length, 0, along, across, length / 3, i % 2 ? 1 : -1]);
+    for (const [t, side] of [[1 / 3, 1], [5 / 6, -1]]) strips.push([t * length, 0, across.map(v => v * side), along, 0.36 * channel, side]);
+    const total = strips.reduce((sum, strip) => sum + strip[4], 0);
+    for (const arm of [0, Math.PI]) for (const [start, , forward, up, size, side] of strips) for (const [x, y] of curve) {
+      if (Math.random() > size / total / 2) continue;
+      const u = start * along[0] + size * (x * forward[0] + side * y * up[0]), angle = arm + start * along[1] + size * (x * forward[1] + side * y * up[1]);
+      points.push([Math.exp(u) * Math.cos(angle), Math.exp(u) * Math.sin(angle), u / long]);
+    }
+    return ['Koch curve on a logarithmic spiral', points, { spiral: { ratio, turn } }];
+  },
+};
+
+// Draw from shuffled bags, so that all kinds turn up. The three best-known fractals are in there more often.
+const shuffled = list => list.map(k => [Math.random(), k]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
+let bag = [], diveBag = [];
+onmessage = ({ data: { round, giant } }) => {
+  for (;;) {
+    if (!bag.length) bag = shuffled([...Object.keys(fractals), 'koch', 'mandelbrot', 'julia', 'julia', 'curve']);
+    if (!diveBag.length) diveBag = shuffled([...Object.keys(dives), 'ring']);
+    const [name, all, sort = {}] = giant ? dives[diveBag.at(-1)]() : fractals[bag.pop()]();
+    let points = all.length > SPARKS ? all.filter(() => Math.random() < SPARKS / all.length) : all;
+    if (!sort.spiral) points = fit(points, !giant);        // the spiral has its size already, so that the layers join
+    const inner = sort.spiral?.ratio ?? points.reduce((least, [x, y]) => Math.min(least, Math.hypot(x, y)), 1);        // radius of the empty middle
+    if (giant && !sort.spiral && inner < (sort.gates ? 0.4 : 0.5)) continue;        // nested copies would leave no room to move between them
+    if (giant) diveBag.pop();
+    const sparks = new Float32Array(points.length * 4);        // x, y in the unit disc, colour value, random number
+    points.forEach(([x, y, v], i) => sparks.set([x, y, v, Math.random()], 4 * i));
+    return postMessage({ round, giant, name, inner, sparks, ...sort }, [sparks.buffer]);
+  }
+};
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+const rand = (a, b) => a + Math.random() * (b - a), pick = list => list[Math.floor(Math.random() * list.length)], TAU = 2 * Math.PI;
+const FONT = getComputedStyle(document.body).fontFamily;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// 16 colours from each matplotlib colormap, evenly spaced over the part that is bright enough to see at night
+// (luma of at least 0.2; this only cuts the dark end of maps such as inferno). hsv is used in full.
+const COLORMAPS = {
+  viridis: '4826774439833e4a89375b8d2f6b8e29798e24878e1f958b20a4862db27d44bf7063cb5f89d548b0dd2fd8e219fde725', // 0.11 to 1.00
+  plasma: '8f0da4a01a9cae2892bc3587c8437bd35171dd5e66e66c5cee7b51f58b47fa9b3dfdac33febe2afcd225f6e626f0f921', // 0.30 to 1.00
+  inferno: '741a6e85216b982766a92e5ebc3754cc4248da4e3ce75e2ef06f20f78410fb9906fcae12fac62df5db4cf1f179fcffa4', // 0.32 to 1.00
+  magma: '681c817922828c2981a02f7fb3367ac73d73d8456ce85362f3655cf97b5dfd9266fea772febd82fed395fde9aafcfdbf', // 0.31 to 1.00
+  turbo: '3a2d794456c7467df438a5fb1fc9dd1ce6b443f7877dff56affa37d4e735f2c93afea732fa7b1fea4e0dd02f05a91601', // 0.04 to 0.94
+  cividis: '1436702d416d3e4b6c4d556c5b606e686a71757575828079928c78a09875afa471bfb06bcfbd62dfca57f0d846fee838', // 0.11 to 1.00
+  hot: 'f20000ff1000ff2c00ff4900ff6600ff8600ffa200ffbf00ffdc00fff900ffff26ffff52ffff7dffffa8ffffd4ffffff', // 0.34 to 1.00
+  cool: '00ffff11eeff22ddff33ccff44bbff55aaff6699ff7788ff8877ff9966ffaa55ffbb44ffcc33ffdd22ffee11ffff00ff', // 0.00 to 1.00
+  spring: 'ff00ffff11eeff22ddff33ccff44bbff55aaff6699ff7788ff8877ff9966ffaa55ffbb44ffcc33ffdd22ffee11ffff00', // 0.00 to 1.00
+  summer: '00806611886622906633996644a26655aa6666b26677bb6688c36699cc66aad466bbdd66cce666ddee66eef666ffff66', // 0.00 to 1.00
+  autumn: 'ff0000ff1100ff2200ff3300ff4400ff5500ff6600ff7700ff8800ff9900ffaa00ffbb00ffcc00ffdd00ffee00ffff00', // 0.00 to 1.00
+  winter: '0030e7003de0004bda0059d20067cc0075c40083be0091b6009eb000aca900baa200c89b00d69400e48d00f28600ff80', // 0.19 to 1.00
+  Spectral: 'ab0f45cd364de55749f67a49fba35cfdc776fee593fff8b4f4faaddff299bae3a18fd2a462bda74199b64273b35e4fa2', // 0.02 to 1.00
+  coolwarm: '3b4cc04e68d86384eb7a9df892b4fea9c6fdbfd3f6d3dbe7e3d9d3f1cdbaf7ba9ff6a385ef886be26952cf453cb70d28', // 0.00 to 0.99
+  PiYG: 'a60c65c62080d65a9fe58dbef1b5d9f8d0e7fbe6f1f8f5f6eef6e2ddf1c1c0e5939ed06779b73d5a9d293f811e276419', // 0.04 to 1.00
+  RdYlBu: 'b50f26d42d27e95538f67c4afca85efec87afee699fffab7f0f9dbdaf0f6b6dfec94c7df70a9cf5385bd3e5ea8313695', // 0.03 to 1.00
+  rainbow: '780dff583efd3670f8149df10fc4e730e1da50f4cc72febb94fda8b6f193d9da7df9bb66ff934dff6533ff3219ff0000', // 0.02 to 1.00
+  hsv: 'ff0000ff6400ffc900d1ff006cff0008ff0000ff5c00ffc100d9ff0074ff0010ff5400ffb900ffff00e1ff007cff0018', // 0.00 to 1.00
+  gnuplot2: '9106f9ad18e7cc2cd3eb40bfff52adff6699ff7a85ff8e71ffa05fffb44bffc837ffdc23ffee11ffff11ffff8effffff', // 0.43 to 1.00
+  YlGnBu: 'ffffd9f7fcc6eef8b3ddf2b2cbebb4abdeb789d1ba6bc6be4ebbc237acc3259ac11e85ba216daf2356a424439b21308b', // 0.00 to 0.89
+  cubehelix: '16394d15504d1e65423574355a7a2f847a38a97951c67a79d383a6d294cecaabe8c2c3f2c3daf2d0ecefe7f8f1ffffff', // 0.19 to 1.00
+};
+const mapNames = Object.keys(COLORMAPS);
+const mapColour = (map, i, alpha = 'ff') => '#' + COLORMAPS[map].substr(6 * i, 6) + alpha;
+
+const sky = $('sky').getContext('2d'), front = $('front').getContext('2d');
+const gl = $('fire').getContext('webgl2', { premultipliedAlpha: true, antialias: false });
+let W, H, unit, dpr;        // unit: all sizes scale with the screen, 1 at about 1000 x 1000 pixels
+
+// ---------- State ----------
+let mode = 'title';        // title, play, paused, over
+let round = 0, time = 0, nextLaunch = 0.3, best = 0, muted = false, steer = 'keys';
+try { best = +localStorage.getItem('fractal-fireworks-best') || 0; muted = localStorage.getItem('fractal-fireworks-muted') === '1'; $('names').checked = localStorage.getItem('fractal-fireworks-names') !== '0'; } catch {}
+let wave = 0, slant = 0.4, nextStar = 2, cloudDrift = 0, banner = { text: '', age: 9 };
+const WAVE = 39, REST = 7;        // seconds: length of a wave, and the part at its end in which no rocket starts
+let nextSurprise = 0, surprise = '', nested = { rockets: 0, depth: 0 }, goldenDue = false, gust = null;
+let waveClock = 0, dive = null;        // dive: { layers } while the giant fractal is there; the wave clock stands still meanwhile
+const fireworks = [], falling = [], glitter = [], scraps = [], notes = [], keys = new Set(), pointer = { x: 0, y: 0 };
+// Scenery until a firework hits it: hot-air balloons and planes, their smoke, and the splash when they fall into the water.
+const flyers = [], smoke = [], splashes = [];
+let nextFlyer = 5, planeNext = false, lift = null, nextLift = 1, trip = null, height = 0;
+// lift: the stratospheric balloon with its passenger, { x, y, age, words, leaving }. It is offered first in wave 2, which has number 1 here.
+// trip: { phase, age } from hopping on until the balloon is back. Phase 'up' and 'down' last CLIMB seconds, 'space' lasts one wave.
+// height: 0 over the city, 1 in space.
+const CLIMB = 5, hazards = [];        // satellites, rockets, missiles and shrapnel in space
+let diver = null;        // the passenger after the jump
+// The players. keys: up, left, down, right. A single player can use both sets of keys, the mouse or a finger.
+const PLAYERS = [
+  { name: 'Red', hint: 'WASD', trigger: 'Space', fire: ['Space'], map: 'autumn', keys: ['KeyW', 'KeyA', 'KeyS', 'KeyD'], light: '#ff6a5c', body: '#f0242e', dark: '#b80f1f', knot: '#b3121f', shade: 'rgba(110,4,28,.45)', rim: 'rgba(255,205,195,.75)' },
+  { name: 'Blue', hint: 'Arrow keys', trigger: 'Enter', fire: ['Enter', 'NumpadEnter', 'ShiftRight'], map: 'winter', keys: ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'], light: '#a5dcff', body: '#2f8fff', dark: '#1257c8', knot: '#1257c8', shade: 'rgba(8,24,110,.42)', rim: 'rgba(215,235,255,.85)' }];
+let balloons = [];        // one per player, with x, y, vx, vy, born, safeUntil, shield, string, lives, score, turns, fastUntil, ghosts and loaded
+const TURNS = 2, FAST = 6;        // so many turns of the string around the balloon make it faster for so many seconds
+// With two players, a field appears now and then while one of them is out: { x, y, age, held }. The other one brings the
+// balloon back by staying inside for HOLD seconds in total. After STAY seconds the field goes away.
+const HOLD = 3, STAY = 14, REACH = 135;        // REACH: its radius
+let field = null, nextField = 0;
+// PvP: whoever slips closely past a fractal captures it, up to LOADED at a time, and can fire it at the other balloon. The shot
+// follows that balloon until LOCK seconds before it bursts, and it cannot hurt the one who fired it. The last balloon left wins.
+let pvp = false, ended = 0;        // ended: when the last round was over
+const LOADED = 3, LOCK = 1.2, wins = [0, 0];
+const streak = document.createElement('canvas');        // a gust is drawn with copies of this curved line
+streak.width = 256; streak.height = 16;
+{ const c = streak.getContext('2d'); c.strokeStyle = '#fff4ea'; c.lineWidth = 3; c.lineCap = 'round'; c.beginPath(); c.moveTo(3, 13); c.quadraticCurveTo(128, -7, 253, 13); c.stroke(); }
+const BODY = new Path2D('M0 1.3C-.55 1-1.02 .45-1.02-.12C-1.02-.72-.56-1.16 0-1.16S1.02-.72 1.02-.12C1.02 .45 .55 1 0 1.3Z');
+
+// ---------- Drawing sparks with WebGL ----------
+// All motion of the sparks is computed in the vertex shader. The hit test further down repeats the first two lines.
+// The soft glow around a burst is a square with its own small program. As a gradient on the 2D canvas it made Firefox slow in wind.
+let program, glows, U = {}, G = {};
+if (gl) {
+  program = gl.createProgram(); glows = gl.createProgram();
+  for (const [target, type, source] of [[glows, gl.VERTEX_SHADER, `#version 300 es
+    uniform vec2 screen, centre;
+    uniform float reach;
+    out vec2 place;
+    void main() {
+      place = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.;
+      vec2 p = centre + place * reach;
+      gl_Position = vec4(p.x / screen.x * 2. - 1., 1. - p.y / screen.y * 2., 0., 1.);
+    }`], [glows, gl.FRAGMENT_SHADER, `#version 300 es
+    precision mediump float;
+    in vec2 place;
+    uniform vec3 light;
+    out vec4 result;
+    void main() {
+      vec3 c = light * max(0., 1. - length(place));
+      result = vec4(c, max(c.r, max(c.g, c.b)));
+    }`], [program, gl.VERTEX_SHADER, `#version 300 es
+    in vec4 spark;                       // x, y in the unit disc, colour value, random number
+    uniform vec2 screen, centre;
+    uniform float radius, angle, age, hot, size, phase, flow, row, gain, halo;
+    uniform sampler2D maps;
+    out vec3 colour;
+    void main() {
+      float grown = 1. - exp(-age * (2.6 + 1.2 * spark.w));
+      vec2 p = mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * spark.xy * grown * radius;
+      float cooling = max(0., age - hot);
+      p += radius * cooling * cooling * vec2(.12 * sin(spark.w * 90.), .18 + .5 * spark.w);
+      p += centre;
+      gl_Position = vec4(p.x / screen.x * 2. - 1., 1. - p.y / screen.y * 2., 0., 1.);
+      // Walk back and forth through the colormap, so that the colours flow without a jump.
+      float v = abs(fract(.5 * (spark.z * 1.6 + phase + flow * age)) * 2. - 1.);
+      colour = texture(maps, vec2((v * 15. + .5) / 16., row)).rgb;
+      float twinkle = .8 + .2 * sin(age * (8. + 22. * spark.w) + spark.w * 700.);
+      float fade = cooling > 0. ? .5 * smoothstep(1.5, 0., cooling * (.8 + .6 * spark.w)) : 1.;
+      colour *= gain * twinkle * fade * (1. + 1.2 * exp(-age * 4.));
+      gl_PointSize = size * (.75 + .9 * spark.w * spark.w) * (halo > 0. ? 4. : 1.);
+      if (halo > 0. && spark.w > halo) gl_Position = vec4(9., 9., 9., 1.);        // halo: the share of sparks that make the glow, 0 for the sparks themselves
+    }`], [program, gl.FRAGMENT_SHADER, `#version 300 es
+    precision mediump float;
+    in vec3 colour;
+    out vec4 result;
+    void main() {
+      float d = length(gl_PointCoord - .5) * 2.;
+      float light = smoothstep(1., .25, d) * .75 + smoothstep(.45, .0, d) * .45;
+      vec3 c = colour * light;
+      result = vec4(c, max(c.r, max(c.g, c.b)));
+    }`]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(target, shader);
+  }
+  gl.bindAttribLocation(program, 0, 'spark');
+  gl.linkProgram(glows); gl.linkProgram(program);
+  for (const name of ['screen', 'centre', 'reach', 'light']) G[name] = gl.getUniformLocation(glows, name);
+  gl.useProgram(program);
+  for (const name of ['screen', 'centre', 'radius', 'angle', 'age', 'hot', 'size', 'phase', 'flow', 'row', 'gain', 'halo']) U[name] = gl.getUniformLocation(program, name);
+  const texels = new Uint8Array(mapNames.length * 16 * 4);
+  mapNames.forEach((name, r) => { for (let i = 0; i < 16; i++) {
+    const c = parseInt(COLORMAPS[name].substr(6 * i, 6), 16);
+    texels.set([c >> 16, c >> 8 & 255, c & 255, 255], (r * 16 + i) * 4);
+  } });
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 16, mapNames.length, 0, gl.RGBA, gl.UNSIGNED_BYTE, texels);
+  for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
+}
+
+// ---------- Scenery: the night sky and the skyline of two cities, both seen towards the north, and fractal clouds ----------
+// The 1161 stars down to magnitude 5 that rise in Stockholm (in Umeå no others do), brightest first, from the d3-celestial catalogue (BSD licence).
+// Per star: right ascension and declination (2 bytes each), magnitude and colour index B-V (1 byte each).
+const STARS = new DataView(Uint8Array.from(atob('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'), c => c.charCodeAt(0)).buffer);
+// The round starts in Stockholm, seen from Monteliusvägen. Every trip to space ends in the other city: Umeå is seen from the southern
+// bank of its river. scene: everything that does not move. twinkling: the brighter stars on top of it. In Umeå the northern lights
+// lie between the sky and the buildings, so the buildings have a picture of their own.
+const places = [
+  { name: 'Stockholm', latitude: 59.3207, longitude: 18.0603, night: ['#040919', '#0a1534', '#1b2850', '#4b3f58'], scene: document.createElement('canvas'), twinkling: [] },
+  { name: 'Umeå', latitude: 63.8205, longitude: 20.2633, night: ['#030815', '#061526', '#0b2935', '#1c453f'], scene: document.createElement('canvas'), twinkling: [], buildings: document.createElement('canvas') }];
+let here = places[0];
+const aurora = document.createElement('canvas'), RAY = new Float32Array(192);        // the northern lights at 1/6 of the resolution, and the colours along a ray in 64 steps
+{        // from below: nitrogen glows pink, oxygen green, and red high up, which looks violet here. Each stop: height, red, green, blue, strength
+  const stops = [[0, 255, 110, 190, 0], [0.03, 255, 130, 190, 0.5], [0.09, 120, 255, 160, 1], [0.3, 60, 235, 150, 0.62], [0.6, 70, 150, 190, 0.26], [0.82, 150, 80, 210, 0.14], [1, 150, 60, 200, 0]];
+  for (let i = 0; i < 64; i++) {
+    const v = (i + 0.5) / 64, k = stops.findIndex(s => s[0] > v), [p, q] = [stops[k - 1], stops[k]], e = (v - p[0]) / (q[0] - p[0]), mix = j => p[j] + (q[j] - p[j]) * e;
+    for (let j = 0; j < 3; j++) RAY[3 * i + j] = mix(j + 1) * mix(4);
+  }
+}
+let auroraTime = -1;        // when they were drawn last
+const space = document.createElement('canvas');        // the view from space, 1.4 screens high, with the Earth in its lowest part
+let shore;        // height of the waterline on the screen
+function drawScene() {
+  const rad = Math.PI / 180, facing = 8 * rad;
+  shore = 0.87 * H; aurora.width = Math.ceil(W / 6); aurora.height = Math.ceil(shore / 6); auroraTime = -1;
+  const s = space.getContext('2d');
+  space.width = W * dpr; space.height = 1.4 * H * dpr; s.scale(dpr, dpr);
+  s.fillStyle = '#040919'; s.fillRect(0, 0, W, 1.4 * H);
+
+  // Stereographic projection around the northern horizon: it keeps the shapes of the constellations and the horizon straight.
+  // It gives x, the height above the horizon and the magnification.
+  const scale = 2 * Math.min(0.56 * H, 0.8 * W);
+  const project = (east, north, up) => {
+    const k = scale / (1 + north * Math.cos(facing) + east * Math.sin(facing));
+    return [W / 2 + k * (east * Math.cos(facing) - north * Math.sin(facing)), k * up, k];
+  };
+  // The sky at this moment, or at the coming midnight if it is day in Sweden.
+  const hour = +new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Stockholm', hour: '2-digit', hourCycle: 'h23' }).format(), day = hour > 6 && hour < 17;
+  // It is drawn for both cities through the air, and from space, where the horizon lies lower and no air dims the stars.
+  const drawStars = (c, { latitude, longitude, twinkling }, horizon, tall, air) => {
+    const sidereal = (280.4606 + 360.9856474 * ((Date.now() + (day ? 24 - hour : 0) * 36e5) / 864e5 - 10957.5) + longitude) * rad;
+    const place = (ra, dec) => {
+      const h = sidereal - ra, s = Math.sin(latitude * rad), c = Math.cos(latitude * rad);
+      return [-Math.cos(dec) * Math.sin(h), Math.sin(dec) * c - Math.cos(dec) * Math.cos(h) * s, Math.sin(dec) * s + Math.cos(dec) * c * Math.cos(h)];
+    };
+    // The Milky Way: faint stars along the galactic equator, and their blurred light, summed on a grid of 8 x 8 pixels.
+    const mist = document.createElement('canvas'), mw = mist.width = Math.ceil(W / 8) + 1, mh = mist.height = Math.ceil(tall / 8) + 1, sum = new Float32Array(mw * mh);
+    for (let i = 0; i < 5200; i++) {
+      const l = rand(0, TAU), b = (Math.random() + Math.random() + Math.random() - 1.5) * 0.32, ngp = 27.128 * rad, turn = 122.932 * rad - l;
+      const dec = Math.asin(Math.sin(b) * Math.sin(ngp) + Math.cos(b) * Math.cos(ngp) * Math.cos(turn));
+      const ra = 192.859 * rad + Math.atan2(Math.cos(b) * Math.sin(turn), Math.sin(b) * Math.cos(ngp) - Math.cos(b) * Math.sin(ngp) * Math.cos(turn));
+      const v = place(ra, dec), [x, up] = project(...v), y = horizon - up, light = air ? Math.min(1, v[2] * 2.5) : 1.3;
+      if (v[2] < (air ? 0.02 : -0.4) || x < -90 || x > W + 90 || y < -90) continue;
+      c.globalAlpha = rand(0.1, 0.45) * light; c.fillStyle = '#dfe7ff';
+      c.beginPath(); c.arc(x, y, rand(0.5, 1.1), 0, TAU); c.fill();
+      if (i % 3) continue;
+      const size = rand(4, 11) * unit, cx = x / 8, cy = y / 8;
+      for (let j = Math.max(0, Math.ceil(cy - size)); j < Math.min(mh, cy + size); j++) for (let k = Math.max(0, Math.ceil(cx - size)); k < Math.min(mw, cx + size); k++)
+        sum[j * mw + k] += light * Math.max(0, 1 - ((k - cx) ** 2 + (j - cy) ** 2) / size ** 2) ** 2;
+    }
+    const image = new ImageData(mw, mh);
+    sum.forEach((v, i) => image.data.set([150, 172, 232, 80 * (1 - Math.exp(-v * 0.09)) + Math.random()], 4 * i));
+    mist.getContext('2d').putImageData(image, 0, 0);
+    c.globalAlpha = 1; c.imageSmoothingQuality = 'high'; c.drawImage(mist, 0, 0, mw * 8, mh * 8);
+    for (let i = 0; i < STARS.byteLength; i += 6) {
+      const v = place(STARS.getUint16(i, true) / 65535 * TAU, (STARS.getUint16(i + 2, true) / 65535 - 0.5) * Math.PI), [x, up] = project(...v), y = horizon - up;
+      if (v[2] < (air ? 0 : -0.4) || x < 0 || x > W || y < 0) continue;
+      const magnitude = STARS.getUint8(i + 4) / 32 - 2, bv = STARS.getUint8(i + 5) / 100 - 0.4;
+      const star = { x, y, size: Math.max(0.5, 2.3 - 0.37 * magnitude) * Math.max(0.8, unit), colour: bv < 0.15 ? '#c3d3ff' : bv < 0.6 ? '#f6f6ff' : bv < 1.2 ? '#ffe7c4' : '#ffc893',
+        light: Math.min(1, 1.1 - 0.13 * magnitude) * (air ? Math.min(1, 0.25 + 3 * v[2]) : 1) };        // the air dims stars that are low
+      if (air && magnitude < 3 && v[2] > 0.27) { twinkling.push(star); continue; }        // the lower ones can be behind a tower
+      c.globalAlpha = star.light; c.fillStyle = star.colour; c.beginPath(); c.arc(x, y, star.size, 0, TAU); c.fill();
+    }
+    c.globalAlpha = 1;
+  };
+  drawStars(s, places[0], 1.06 * H, 1.4 * H, false);
+  // The Earth at night. Its edge, seen from a height of 400 km, lies 19.8 degrees below the horizon and is a circle in this projection.
+  const top = 1.06 * H + scale * Math.tan(9.9 * rad), radius = (scale * Math.tan(80.1 * rad) - scale * Math.tan(9.9 * rad)) / 2, cy = top + radius;
+  const air = s.createRadialGradient(W / 2, cy, radius, W / 2, cy, radius + 0.11 * H);
+  air.addColorStop(0, 'rgba(120,190,255,.75)'); air.addColorStop(0.07, 'rgba(70,130,255,.38)'); air.addColorStop(0.3, 'rgba(50,90,220,.12)'); air.addColorStop(1, 'rgba(40,70,200,0)');
+  s.fillStyle = air; s.fillRect(0, 0, W, 1.4 * H);
+  for (let i = 0; i < 260; i++) {        // northern lights along the edge
+    const a = -Math.PI / 2 + (i / 260 - 0.62) * 0.42, tall = (0.018 + 0.03 * Math.abs(Math.sin(i * 0.11) * Math.sin(i * 0.037 + 1))) * H, x = W / 2 + Math.cos(a) * radius, y = cy + Math.sin(a) * radius;
+    const curtain = s.createLinearGradient(x, y, x, y - tall);
+    curtain.addColorStop(0, 'rgba(70,255,160,0)'); curtain.addColorStop(0.3, `rgba(70,255,160,${0.2 * Math.sin(i / 260 * Math.PI)})`); curtain.addColorStop(1, 'rgba(120,120,255,0)');
+    s.fillStyle = curtain; s.fillRect(x - 0.002 * W, y - tall, 0.005 * W, tall);
+  }
+  const ground = s.createLinearGradient(0, top, 0, 1.4 * H);
+  ground.addColorStop(0, '#16336b'); ground.addColorStop(0.08, '#0c1f48'); ground.addColorStop(1, '#050b1f');
+  s.fillStyle = ground; s.beginPath(); s.arc(W / 2, cy, radius, 0, TAU); s.fill();
+  for (let i = 0; i < 34; i++) {        // towns, flattened by the slanted view
+    const x = rand(-0.05, 1.05) * W, edge = cy - Math.sqrt(radius ** 2 - (x - W / 2) ** 2), depth = rand(0.02, 0.2) * H, spread = depth * rand(0.25, 0.8), y = edge + depth;
+    for (let k = rand(8, 46); k > 0; k--) {
+      const a = rand(0, TAU), d = Math.random() ** 2 * spread;
+      s.globalAlpha = rand(0.25, 0.9); s.fillStyle = pick(['#ffcf86', '#ffb45e', '#ffe9c4']);
+      s.beginPath(); s.arc(x + Math.cos(a) * d * 1.7, y + Math.sin(a) * d * 0.4, rand(0.4, 1.2) * Math.max(0.8, unit), 0, TAU); s.fill();
+    }
+  }
+  s.globalAlpha = 1;
+
+  for (const p of places) {
+    const { latitude, longitude, scene } = p, sky = scene.getContext('2d'), night = sky.createLinearGradient(0, 0, 0, shore);
+    scene.width = W * dpr; scene.height = H * dpr; sky.scale(dpr, dpr); p.twinkling.length = 0;
+    p.night.forEach((colour, i) => night.addColorStop([0, 0.5, 0.82, 1][i], colour));
+    sky.fillStyle = night; sky.fillRect(0, 0, W, H);
+    drawStars(sky, p, shore, shore, true);
+    let g = sky;
+    if (p.buildings) { g = p.buildings.getContext('2d'); p.buildings.width = W * dpr; p.buildings.height = H * dpr; g.scale(dpr, dpr); }
+
+    const glow = g.createRadialGradient(0, 0, 0, 0, 0, 1);        // street light on the haze above the city
+    glow.addColorStop(0, 'rgba(255,176,104,.42)'); glow.addColorStop(0.5, 'rgba(255,150,100,.13)'); glow.addColorStop(1, 'rgba(255,150,100,0)');
+    g.save(); g.translate(W / 2, shore); g.scale(0.75 * W, (p.buildings ? 0.13 : 0.24) * H); g.fillStyle = glow; g.fillRect(-1, -1, 2, 2); g.restore();
+
+    // Buildings are drawn in metres, 1.7 times as large as they look from there. Coordinates from Wikipedia.
+    const at = (lat, lon, draw) => {
+      const north = (lat - latitude) * 111320, east = (lon - longitude) * 111320 * Math.cos(latitude * rad), distance = Math.hypot(north, east), [x, , k] = project(east / distance, north / distance, 0);
+      g.save(); g.translate(x, shore); g.scale(1.7 * k / distance, -1.7 * k / distance); draw(); g.restore();
+    };
+    const shape = (colour, ...points) => { g.fillStyle = colour; g.beginPath(); for (let i = 0; i < points.length; i += 2) g.lineTo(points[i], points[i + 1]); g.fill(); };
+    const block = (colour, x, y, w, h) => { g.fillStyle = colour; g.fillRect(x, y, w, h); };
+    const windows = (x0, x1, y0, y1, dx, dy, share) => {
+      for (let x = x0; x < x1 - dx / 2; x += dx) for (let y = y0; y < y1; y += dy) if (Math.random() < share) block(pick(['#ffd58a', '#ffc36b', '#ffe6b8', '#e9a455']) + pick(['66', '99', 'cc']), x, y, dx * 0.42, dy * 0.5);
+    };
+    const houses = (from, to, distance, low, high, wall, share, snow) => {        // a row of houses between two directions in degrees
+      for (let a = from; a < to;) {
+        const w = rand(16, 34), h = rand(low, high), roof = rand(3, 7), slope = rand(2, 6);
+        at(latitude + Math.cos(a * rad) * distance / 111320, longitude + Math.sin(a * rad) * distance / 111320 / Math.cos(latitude * rad), () => {
+          shape(wall, 0, 0, 0, h, slope, h + roof, w - slope, h + roof, w + 0.6, h, w + 0.6, 0);
+          if (snow) shape(snow, -0.5, h, slope, h + roof, w - slope, h + roof, w + 1, h, w + 0.6, h - 0.6, -0.5, h - 0.6);
+          if (Math.random() < 0.5) block(wall, w * rand(0.2, 0.7), h, 1.6, roof + 3);        // chimney
+          windows(1.5, w - 1, 3, h - 2, 3.4, 3.6, share);
+        });
+        a += w * 1.7 / distance / rad;
+      }
+    };
+    const brick = (top, bottom, height) => { const c = g.createLinearGradient(0, 0, 0, height); c.addColorStop(0, bottom); c.addColorStop(1, top); return c; };        // lit from below
+
+    if (!p.buildings) {
+      houses(-100, 110, 2300, 24, 44, '#1d2647', 0.3);
+      at(59.335, 18.1264, () => {        // Kaknästornet
+        shape('#26305a', -6, 0, -6, 124, -10, 128, -10, 141, -6, 143, -6, 150, 6, 150, 6, 143, 10, 141, 10, 128, 6, 124, 6, 0);
+        block('#26305a', -0.8, 150, 1.6, 22); windows(-9, 9, 130, 139, 3, 4, 0.9);
+        block('#ff5a4a', -1.8, 171, 3.6, 3.6);
+      });
+      at(59.3342, 18.0636, () => { for (let i = 0; i < 5; i++) { block(i % 2 ? '#2a345d' : '#252e55', i * 27 - 66, 0, 20, 70 + i % 2 * 3); windows(i * 27 - 65, i * 27 - 46, 22, 70, 3.2, 3.8, 0.42); } });        // the five Hötorget buildings
+      at(59.3311, 18.0617, () => {        // Klara Church
+        const c = brick('#2f3f5c', '#6b4a45', 70);
+        shape(c, -7, 0, -7, 50, -4.6, 56, -3.4, 70, -1.2, 98, 0, 116, 1.2, 98, 3.4, 70, 4.6, 56, 7, 50, 7, 0);
+        for (const x of [-6.2, 6.2]) shape(c, x - 1.6, 48, x, 66, x + 1.6, 48);
+      });
+      houses(-14, 24, 1150, 20, 30, '#1a2140', 0.34);
+      houses(-100, -30, 900, 18, 29, '#161c38', 0.32);
+      at(59.3269, 18.0717, () => { block('#3a3142', -58, 0, 116, 31); block('#463a48', -60, 31, 120, 2); windows(-55, 55, 8, 29, 5, 7, 0.4); });        // Royal Palace
+      at(59.3258, 18.0703, () => shape(brick('#33405a', '#7d5a48', 60), -6.5, 0, -6.5, 44, -7.5, 46, -4.6, 48, -4.6, 54, -5, 55, -2.6, 58, -2.6, 62, 0, 68, 2.6, 62, 2.6, 58, 5, 55, 4.6, 54, 4.6, 48, 7.5, 46, 6.5, 44, 6.5, 0));        // Storkyrkan
+      at(59.3242, 18.0717, () => {        // German Church
+        const c = brick('#2f5257', '#80503f', 62);
+        shape(c, -6, 0, -6, 44, -4.6, 52, -3.4, 60, -3.6, 62, -1.4, 78, 0, 96, 1.4, 78, 3.6, 62, 3.4, 60, 4.6, 52, 6, 44, 6, 0);
+        for (const x of [-5, 5]) shape(c, x - 1.7, 43, x, 56, x + 1.7, 43);
+      });
+      houses(26, 66, 720, 17, 25, '#1b1c36', 0.36);
+      at(59.3275, 18.055, () => {        // City Hall: the tower with its open lantern and the three crowns stands at the corner by the water
+        const c = brick('#432b38', '#8a4b38', 95);
+        shape(c, -100, 0, -100, 25, -96, 33, -12, 33, -6, 25, -6, 0);
+        shape(c, -101, 25, -101, 42, -97.5, 47, -96.5, 54, -95.5, 47, -92, 42, -92, 25);
+        shape(c, -8, 0, -7.2, 76, 7.2, 76, 8, 0);
+        block('#7a4a40', -8.2, 75, 16.4, 2.4);
+        for (const x of [-5.6, -2, 1.6, 4.4]) block('#6e8a80', x, 77, 1.4, 13);
+        shape('#5f8078', -6.4, 90, -4.6, 94, -2, 97, -0.6, 104, 0.6, 104, 2, 97, 4.6, 94, 6.4, 90);
+        for (const [x, y] of [[-2.6, 101], [0, 105], [2.6, 101]]) shape('#ffd765', x - 1.5, y, x - 1.9, y + 3, x - 0.7, y + 1.6, x, y + 3.4, x + 0.7, y + 1.6, x + 1.9, y + 3, x + 1.5, y);
+        block('#ffd9a0', -3, 79, 6, 9);
+        for (let x = -92; x < -12; x += 7) { g.fillStyle = '#ffc97c99'; g.beginPath(); g.arc(x + 2, 6, 2, 0, Math.PI); g.rect(x, 0, 4, 6); g.fill(); }        // arcade
+        windows(-96, -14, 14, 24, 5, 6, 0.6);
+      });
+      houses(9, 30, 560, 15, 21, '#221f38', 0.42);
+      at(59.3259, 18.0617, () => { block(brick('#6a6472', '#b09a86', 22), -8, 0, 16, 19); shape('#3a3648', -9, 19, 0, 24, 9, 19); windows(-6, 6, 5, 17, 4, 5, 0.6); });        // Birger Jarl's Tower
+      at(59.3247, 18.0647, () => {        // Riddarholmen Church: brick tower with an open spire of cast iron
+        const c = brick('#472d3a', '#874c3a', 50);
+        shape(c, 4, 0, 4, 16, 10, 27, 50, 27, 56, 16, 56, 0);
+        windows(10, 54, 5, 14, 6, 9, 0.8);
+        shape(c, -6.5, 0, -6.5, 42, 6.5, 42, 6.5, 0);
+        for (const x of [-5.8, 5.8]) shape('#4b3a48', x - 1.3, 41, x, 54, x + 1.3, 41);
+        g.strokeStyle = '#59506a'; g.lineWidth = 0.9; g.beginPath();
+        for (let i = 0; i < 8; i++) { const w = 5 * (1 - i / 8), v = 5 * (1 - (i + 1) / 8), y = 42 + i * 6; g.moveTo(-w, y); g.lineTo(v, y + 6); g.moveTo(w, y); g.lineTo(-v, y + 6); g.moveTo(-w, y); g.lineTo(-v, y + 6); g.moveTo(w, y); g.lineTo(v, y + 6); }
+        g.stroke(); block('#59506a', -0.5, 88, 1, 8);
+      });
+      g.fillStyle = '#0c0f22'; g.fillRect(0, shore - 2.5 * unit, W, H);        // the quay, with street lamps
+    } else {
+      // Umeå in winter. The places are from Wikipedia, the sizes are estimated from photographs.
+      const snow = '#8fabb8', shade = '#5f7b8c';
+      for (const [colour, low, high, step] of [['#0a1a26', 13, 25, 4], ['#0c1f29', 5, 15, 5]]) {        // spruce forest on the hills behind the city
+        g.fillStyle = colour; g.beginPath(); g.moveTo(0, shore);
+        for (let x = -10; x < W + 10; x += step * unit * rand(0.7, 1.3)) {
+          const y = shore - (low + (high - low) * (0.5 + 0.3 * Math.sin(x / W * 7 + low) + 0.2 * Math.sin(x / W * 17))) * unit;
+          g.lineTo(x, y); g.lineTo(x + 0.4 * step * unit, y - rand(3, 9) * unit); g.lineTo(x + 0.8 * step * unit, y);
+        }
+        g.lineTo(W, shore); g.fill();
+      }
+      houses(-100, 100, 1100, 10, 19, '#1c2a3b', 0.36, shade);
+      at(63.8253, 20.2573, () => {        // the hotel tower west of the centre
+        block('#48506a', -12, 0, 24, 54); block('#39415a', 7, 0, 5, 54); windows(-11, 6, 5, 50, 3.1, 3.6, 0.5);
+        block(snow, -12.4, 54, 24.8, 1.2); block('#e2503f', -6, 47.5, 11, 2.6);
+      });
+      houses(-60, 60, 760, 11, 17, '#232f42', 0.4, shade);
+      at(63.82498, 20.25857, () => {        // the customs warehouse of brick
+        const c = brick('#4a3037', '#8a4c3c', 16);
+        shape(c, -27, 0, -27, 13, 27, 13, 27, 0); shape(shade, -28, 13, -24, 19, 24, 19, 28, 13); windows(-25, 25, 2.5, 12, 4.2, 4.6, 0.45);
+        for (const x of [-13, 13]) { shape(c, x - 6, 12, x - 6, 16, x, 21, x + 6, 16, x + 6, 12); shape(snow, x - 6.6, 16, x, 21.8, x + 6.6, 16, x, 20.6); }
+      });
+      at(63.82507, 20.26004, () => {        // Väven: two buildings of white bands and glass, which meet above the street
+        for (const [x, w, h] of [[-31, 33, 22], [4, 27, 27]]) for (let y = 0; y < h; y += 4.4) {
+          block('#24435a', x + 0.8, y, w - 1.6, 4.4); windows(x + 1.2, x + w - 1, y + 0.5, y + 3, 2.1, 5, 0.75);
+          block('#b9c8d2', x - (y / 4.4 % 2 ? 0.8 : 0), y + 2.9, w + (y / 4.4 % 2 ? 1.6 : 0), 1.7);
+        }
+        block('#b9c8d2', 1, 17, 5, 5); block(snow, -31.5, 22.6, 34, 1); block(snow, 3.5, 27.6, 28, 1);
+      });
+      at(63.825, 20.26139, () => {        // Stora Hotellet: brick and yellow plaster under a green roof
+        block(brick('#6b5a4c', '#b08a55', 18), -19, 0, 38, 16); block('#7a4237', -19, 5.5, 38, 4.5); windows(-18, 18, 1.5, 15, 3.4, 4.7, 0.6);
+        shape('#4d7a6c', -19.6, 16, -16, 22, 16, 22, 19.6, 16); shape(snow, -16.4, 21.4, -16, 22.6, 16, 22.6, 16.4, 21.4);
+        for (const x of [-14, 0, 14]) { shape('#a5835a', x - 4, 15.5, x - 4, 18, x, 23.5, x + 4, 18, x + 4, 15.5); shape(snow, x - 4.4, 18, x, 24.3, x + 4.4, 18, x, 23); }
+      });
+      at(63.825, 20.26278, () => {        // the Town Hall: brick, with a stepped gable, a clock and a spire
+        const c = brick('#54303a', '#a5523f', 20);
+        block(c, -25, 0, 50, 13); shape(shade, -25.5, 13, -21, 19, 21, 19, 25.5, 13); windows(-23.5, 24, 1.5, 12, 3.7, 5.4, 0.72);
+        block(c, -8, 0, 16, 16); for (let i = 0; i < 4; i++) block(c, -8 + 1.7 * i, 16 + 2.6 * i, 16 - 3.4 * i, 2.6);
+        g.fillStyle = '#ffe9b8'; g.beginPath(); g.arc(0, 18.6, 1.7, 0, TAU); g.fill(); windows(-6, 6, 2, 13, 4, 6, 1);
+        shape('#3f5560', -2.2, 26, -2.4, 29, -1.1, 31, -1.3, 34, 0, 43, 1.3, 34, 1.1, 31, 2.4, 29, 2.2, 26);
+        for (const x of [-25, 25]) { block(c, x - 2.6, 0, 5.2, 15); shape('#4d7a6c', x - 3, 15, x - 2, 19, x, 27, x + 2, 19, x + 3, 15); }
+        for (const x of [-9, 9]) shape('#3f5560', x - 0.9, 15, x, 25, x + 0.9, 15);
+      });
+      houses(4, 26, 430, 6, 9, '#2b2c3b', 0.5, snow);
+      // A birch: every branch ends in two or three smaller ones. Umeå is known for them.
+      const branch = (x, y, long, angle, wide) => {
+        const u = x + Math.sin(angle) * long, v = y - Math.cos(angle) * long;
+        g.strokeStyle = wide > 1.2 * unit ? '#aebfc9' : '#64727f'; g.lineWidth = wide; g.beginPath(); g.moveTo(x, y); g.lineTo(u, v); g.stroke();
+        if (long > 2.6 * unit) for (const turn of Math.random() < 0.35 ? [-0.5, 0.05, 0.5] : [-0.38, 0.38]) branch(u, v, long * rand(0.62, 0.8), angle * 0.9 + turn * rand(0.6, 1.2), wide * 0.6);
+      };
+      for (let x = -10; x < W + 20; x += rand(26, 90) * unit) branch(x, shore, rand(9, 16) * unit, rand(-0.08, 0.08), rand(1.8, 2.8) * unit);
+      at(63.82361, 20.26778, () => {        // the City Church: brick, with the tower behind the nave and a spire of copper
+        const c = brick('#5a2f35', '#b8553e', 30);
+        shape(c, -13, 0, -13, 30, -10.5, 36, -2.5, 36, 0, 30, 0, 0);
+        for (const x of [-12.4, -0.6]) shape('#4a6b66', x - 1.2, 29, x, 40, x + 1.2, 29);
+        shape(brick('#5f8f86', '#3f625f', 62), -10.6, 35, -9.3, 42, -6.5, 66, -3.7, 42, -2.4, 35); block('#c9b27a', -6.7, 66, 0.4, 3);
+        g.fillStyle = '#ffe3a4'; g.beginPath(); g.arc(-6.5, 31, 1.8, 0, TAU); g.fill();
+        shape(c, -22, 0, -22, 13, 20, 13, 20, 0); shape('#39303d', -23, 13, -19, 24, 16, 24, 20, 13); shape(shade, -19.4, 23, -19, 24.4, 16, 24.4, 16.4, 23);
+        for (const x of [-16, -8, 0]) { shape(c, x - 3, 12, x, 18, x + 3, 12); shape('#ffcf86', x - 1.2, 3, x - 1.2, 8.5, x, 11, x + 1.2, 8.5, x + 1.2, 3); }
+        shape(c, 6, 0, 6, 15, 14, 28, 22, 15, 22, 0); shape(snow, 5.4, 15, 14, 29.2, 22.6, 15, 14, 27.8); block('#e6c67c', 13.7, 28.5, 0.6, 4); block('#e6c67c', 12.8, 30.8, 2.4, 0.6);
+        g.fillStyle = '#ffcf86'; g.beginPath(); g.arc(14, 16.5, 2.7, 0, TAU); g.fill(); for (const x of [10.5, 14, 17.5]) shape('#ffcf86', x - 1, 3, x - 1, 9, x, 11, x + 1, 9, x + 1, 3);
+      });
+      // Kyrkbron, the bridge on the right: it comes closer towards the edge of the picture.
+      const span = Array.from({ length: 13 }, (_, i) => {
+        const north = (63.8224 - 0.0026 * i / 12 - latitude) * 111320, east = (20.2683 - 0.0008 * i / 12 - longitude) * 111320 * Math.cos(latitude * rad), distance = Math.hypot(north, east), [x, , k] = project(east / distance, north / distance, 0);
+        return [x, k / distance];
+      });
+      g.fillStyle = '#1c2b38'; for (const [x, size] of span) g.fillRect(x - 0.9 * size, shore - 7 * size, 1.8 * size, 7 * size);
+      g.fillStyle = '#31475a'; g.beginPath(); for (const [x, size] of span) g.lineTo(x, shore - 8.6 * size); for (const [x, size] of [...span].reverse()) g.lineTo(x, shore - 6.4 * size); g.fill();
+      g.strokeStyle = snow; g.lineWidth = 1.2 * unit; g.beginPath(); for (const [x, size] of span) g.lineTo(x, shore - 8.7 * size); g.stroke();
+      for (const [x, size] of span) { g.strokeStyle = '#56697a'; g.lineWidth = 0.35 * size; g.beginPath(); g.moveTo(x, shore - 8.6 * size); g.lineTo(x, shore - 16 * size); g.stroke(); g.fillStyle = '#ffcf8a'; g.beginPath(); g.arc(x, shore - 16 * size, Math.max(1.1 * unit, 0.5 * size), 0, TAU); g.fill(); }
+      g.fillStyle = '#07131c'; g.fillRect(0, shore, W, H);
+      g.fillStyle = snow; g.beginPath(); g.moveTo(0, shore + 2 * unit); for (let x = 0; x <= W + 20; x += 20) g.lineTo(x, shore - (3.5 + 1.5 * Math.sin(x * 0.021) + rand(0, 1)) * unit); g.lineTo(W, shore + 2 * unit); g.fill();        // the snowy bank
+    }
+    for (let x = 4; x < W; x += rand(9, 26) * unit) { g.globalAlpha = rand(0.4, 0.95); g.fillStyle = '#ffcf8a'; g.beginPath(); g.arc(x, shore - 4 * unit, 1.15 * unit, 0, TAU); g.fill(); }
+    g.globalAlpha = 1;
+  }
+}
+const cloudImages = Array.from({ length: 3 }, () => {        // value noise summed over 5 octaves
+  const c = document.createElement('canvas'), w = c.width = 360, h = c.height = 150, g = c.getContext('2d'), image = g.createImageData(w, h);
+  const grid = Float32Array.from({ length: 65536 }, Math.random);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let sum = 0;
+    for (let o = 0, f = 1 / 60, a = 0.5; o < 5; o++, f *= 2, a /= 2) {
+      const gx = x * f, gy = y * f * 1.7, i = Math.floor(gx), j = Math.floor(gy);
+      const u = (gx - i) ** 2 * (3 - 2 * (gx - i)), v = (gy - j) ** 2 * (3 - 2 * (gy - j)), k = i + j * 256 + o * 9001;
+      sum += a * ((grid[k] * (1 - u) + grid[k + 1] * u) * (1 - v) + (grid[k + 256] * (1 - u) + grid[k + 257] * u) * v);
+    }
+    const edge = 1 - ((x / w * 2 - 1) ** 2 + (y / h * 2 - 1) ** 2), alpha = Math.max(0, Math.min(1, (sum - 0.42) * 3.2)) * Math.max(0, edge) ** 0.8;
+    image.data.set([150 + 50 * y / h, 165 + 10 * y / h, 205 - 20 * y / h, alpha * 130], (y * w + x) * 4);
+  }
+  g.putImageData(image, 0, 0);
+  return c;
+});
+const clouds = Array.from({ length: 8 }, (_, i) => ({ image: document.createElement('canvas'), source: cloudImages[i % 3], x: Math.random(), y: i / 8 * 0.55 - 0.08, depth: rand(0.5, 1.5) }));
+
+function resize() {
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  unit = Math.max(0.55, Math.min(1.25, Math.sqrt(W * H) / 1000));
+  for (const id of ['sky', 'fire', 'front']) { $(id).width = W * dpr; $(id).height = H * dpr; }
+  sky.setTransform(dpr, 0, 0, dpr, 0, 0);
+  front.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const c of clouds) {        // drawn once at their final size, because scaling them in every frame is slow in Firefox
+    c.image.width = 460 * c.depth * unit * dpr; c.image.height = 0.42 * c.image.width;
+    c.image.getContext('2d').drawImage(c.source, 0, 0, c.image.width, c.image.height);
+  }
+  drawScene();
+  if (gl) { gl.viewport(0, 0, W * dpr, H * dpr); gl.useProgram(glows); gl.uniform2f(G.screen, W, H); gl.useProgram(program); gl.uniform2f(U.screen, W, H); }
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- Sound ----------
+// Takes 4 and 5 of the "Wilhelm scream" of 1951, one every 1.7 s. From the archive of the University of Southern California,
+// uploaded by Craig Smith as freesound.org/s/675810 under Creative Commons 0.
+const SCREAMS = 'SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYyLjMuMTAwAAAAAAAAAAAAAAD/84TAAAAAAAAAAAAASW5mbwAAAA8AAACQAABEQAAGCAsNEBIWFxkdHiIkJyktLjA0NTk7PkBDRUdKTFBRVVdYXF5hY2dobG5vc3V4en1/g4SGiouPkZSWmJudoaKmqKutr7K0t7m9vsLExcnLztDU1dfb3ODi5efq7O7x8/f4/P4AAAAATGF2YzYyLjExAAAAAAAAAAAAAAAAJAMAAAAAAAAAREBzVKJ4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/81TEAAAAA0gAAAAATEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/81TEawAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/81TElAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/81TElAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/81TElAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/81TElAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/81TElAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/81TElAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/81TElAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/81TElAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/81TElAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVCH/G6xqr2cSl/8ssItqd/9e2+aQnNzhoKGFgDAflRNCDYkTkSpt9Bmf/81TElAAAA0gAAAAANCbIGGkE0LP/PJGjYOUNvD5wDoGQIp/dk07MN8qpDEANELFwbU/9umpnBsgSQOUKZQCyMOPIgFkH/7Jp/7CCAaoALcPjDlwswIDjvFniC4pcOU//92QW7+gh1kgKDFwiyzggsDeAlhHobeL/81TElAAAA0gBQAAA5xVCFx3idCAf//+6f939/xBANjMCcH0OAvhcwTpQD0BOg4BA4fIRBWfpvv2Ja2ccE7SZUMW9YblkX7epuTUBqWOo0a9nyUqehMruyCOtuaG1RENXPrO8hszifyteKRnwiYk73MK+1e1N7ND/81TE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qqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqOJQ6kYWCOJBXLxyemxofnj7itQiRqH3I4o4kSNx+l6f3R0uQRJtfT///81TElAAAA0gAAAAAzILTaaf/2k5laf//9/////2m1tNNpr8jZTIyMhxxnS/5kZGRkZk6VlNCP8yMi+KxGRGTKww4gYcjIyHGGHGHIcYWISoCAJWlWGNCY5DGkvFIIhO25XbuWKkYnMOYdpL1PlY3k9BCCBVHSZj/81TElAAAA0gAAAAAI2511DE4IIUgi3VoItqMTpBaCKPYMXODf8MRk7aj0F1D0gYhCHUxG2RhiLfXbUYz/F9QMJkyGXe4TWQs8BkwdMySYAGPt0Q9umZBkg4DC0IQL3CadkJJpsQQcmAAiIx9ggmCBHiDCEoHrMn/81TE/xsT9TQCYEc8J6ZkEEDwtMxWnp7EWUQgmTTvfewnvto9kwAQIEIiMdD8/TCDpj4WbgXwdptef9ibvzjkS+/MRODIS8b/zd+5clNHSdgSfNEexTQgghZK1pBqxQ6qwPqCiJ3VyMkQnzUIG0BUUIdSQRuEyBz/81TE/S3z8hFUykz9Rtqr6UwFHMGyN7yx4sxWSG3FySbrRrnOpi7TDpbFOleJbHcHkIwQXOoijmTjZpAroXLhCEaGRcr5QtzsnGIn5d0zU49DjkW46zzCLnTEI/uEBHvdf0h7NVWV5FfkksSAxnwz7bQXEl21R2L/81TEsCgDZjQQwkb9vbLFPI2Q2WPI+hvpmSBBngWkrtgUhXMaWN8TMO4FJ6U0Z0tAgTj0fh4qXA8JA6E9cgGThLMCwXiQl5YamJSRXbjJsCUl7zd7ktiV50OovL5WIg8gfwzFJm6YF87UjgSRwl1NUpDoeHhUURP/81TEeyvCckxew9g82DgiQlj8a5XFd8zmepmsW6cpP5digQGjkg2ARUWAYqJJCPCYwwGBrCLGL0zPHVoYhS0UaPu3nnnO6m8/77oNMcOHoEtw2wNOtMhHCklr7KaMrApU4k1C55ccAnBT0yAUuD/lD3aLQuj+PP7/81TENyISCmwAw9MsjyHH7ykDWGB5AQw630FD3NTiTmupQFgvJltjAchOFadbEExWTlCR02OXBMnb8E2NChIogykDcsrE5zm6/BRjJzhi8z4fY1QIBgT3hiGESGF66v9f/DYqKZ3aUtopanVfkcyRB3mkPwyzXLj/81TEGR0popwAfgeApEIcT05yZ3Og1mZnNBQJxQRbxnKJDc2ya8DV1Oh8kSd6q2AlZN0MSjS9KD7EwKUFEUted05U/EQeykRGCIb7qatapE4BBEE4cCoPvxhyXiBZcSDXggGD5CPf/13/4Y4aTqbny8FQSQN2YxP/81TEDxrhirAAXgy8mcMTKeoIIBoMgSIgSgp4OSuNBERIfh/CJPVK2uY0mrdySSeWu/fz/lR5pTcs3ZBD7LlxvzTMjeaMuSKlVLC56KOnFsaroGFj2ZkNiM+6s2OF3AfFDiaF73Pi4pllllr7ZEKS2iZznztHUkP/81TEDhjpxvI+Y8rmJiH9lMChaOHldaxMMLALoYWqp88eZFLvC1riTwk1OMKU8/0QofV0KocCh3NVOu73cyr3cibCDnGHuIKaIiZIhID8+WFoRkiiRdPaVvG2pAgbZShX/1r5SNYoLlu/XgQEN8h62k5pMSRUN3n/81TEFRop4vI2esQ++5WiJtIVCQd4MnnR0FT31kgBAz12ZXZDfd1RuwG4EffZip8xyo3eE3ZPb8SxhYNBhZFCJQKvY4eAwGBjzbUtPkEIDJtiFFno36WN5yxNP3Mu6lC1lVaUJB5vx+itMtXSGF0XxhReiNpJv3b/81TEFxkBSt42S9LkQLE5S6uVe8SbOYekUtbcz1Yqk5BkH+Wx2cYy/+aTGHIJ2XHxMBtjqG0UYplyurqADwK1zcctwcKBhlxGwSTAGWyZuysOTjSNRnXfi2qSOJk4LkgHt2MOWmNA6b8FD9NzUIiREy5lpA2IgNn/81TEHheRtvY2SkZeG17uKNWicMlR7WNRKOABFp1VLL+8isYGCA2PYgWYg6olzL/MvzoM4tE0SMbGC5sgXLAaGQk6IB6R1rzier/aixV7XNCAMuwH9ytGoynwaoiHNMdioAi+TsFciCBVkC3tr9u5vGJc76b/7nn/81TEKha52uoeSxEgsJX3aXEbwW0qSDwsJC8lIQWMuWqb/6/562eoaHrj+mkYLHEhVhiRa5LioYasju1a0JG2+SO5APir5Usrd6RosSXCiLyPOsdLDTMCEUCFM0eSBpruYAgBHSFAKo5HqQDwHw1M/nKlVwom6Sz/81TEOheCNvYWekau6ob2ST9f/LYgVc8hNQaH3i/+cz55Z37AiC8LvIXim6nMOTMqrsHAAvA/XhTnwW4eCyeth9/10N2aFhfCHIx+jVWi3qtc4A7A/5uT0mE42oqaPF9p5Fd7BfhUEpNKCiIVBgMIRNQyaGq7u87/81TERxeJxt2UM8yQ/t3JpWkzft8f9YpDLxCT7xszYkVe8tfVTcagBQnIB+ws08WX7jF4ce2LgQQpnlo8o4u6NDWK3iCroIoEwASqhYrXUXWMYs7u4i+1SBypuSMEQ4Xr5vbVy/+7KcK6FKMSUtKGHQaaN3zcXJj/81TEUxdhru42egTanNizRd+j7OlL0oW79OAAoATfgdjl1CxWli0m0w/h5ODFc6zRVEb2fuebbhOJuKhUTHTBZFExEo5UNOIEGFZXp145YWEDgosLoWLFqtXZ/+hhRxdJY5yGpojspFIPYaa9KURxonpQz/1qEkb/81TEYBdZ7u5eM8qQe825APxANpUs6NFoVQcgOvVQM1nPboudMmB8FgYPpLtcjfc+qTWD8Aek+opCVmbVbKUJQisfTs2rNQx1KhMR+V5QF1ONK+1W97K9aK/9jhCCxv9qfRRVtlhYEwF20DyhWkkVtRGlHnUHE0b/81TEbRYKOvIWWgVmBkYSjFyz+aXrMwAo2GWOUhdk355ux7Khg/dTZMaWE0ihiTMUH08syaHHPNPo39N1NKF3Kmn39Ufe6nPv9exUIA8+zUmhHIrXVlQhNFy3YdIPLo+aQMES/yNUoUIU1S7JMVZEmV/PKKASnt//81TEfxaqOto+XhUALrTsS4Hdq/81CAKLJunsqZKkEADPdF07kFiMj/7O6mujv/W54rt/13N5ZY0CONgUDBVX7vprFLLADBctHZOAop0TzTjXaKkpEYKad+Bn0deUZ3LfftXIw1iH0HikEvZp16p1KPH7ZVVquSH/81TEjxbCsvpeSUUubNUoYa6ChnJQBYcQXkDNsX6r2sVPpTaY/Fv9Sh2+WqjFTz3/18TJ9tQ1Vjvq//psOcm8FFHe5hutNKnAUnf7P8jVkcYALhU5b7VRmOqtIQY5RtA2oBknCJkNG/5bL2whRt3JAlbb9an5ew7/81TEnx1KSsH2NpaQVf1hdf2YjDsqrUs7GKRGL1UeOOCQTnhdENFTv9XccICSNBTE5dWLdpqXE89Bchv37q5sqxVUt03Wc5Yxfboq6rVfoyFkOatlHG0qspQNdF0iUTVVIGrZ90NpHmG6RA0qact38Byyqo/rmeT/81TElCEy2tI2Tg8K8HWNmXAjtTtzWpVzrEmatihuQQIt9WfJ2jrH/Sy5aSRAnNlx/98pISsdNXFjrf/y3NsFz90cpbZ/E2w5JS9ZSJj/6IWAFGRWXbyUbQ1zbWpnK9Ham6VUtSgRRDDGizT5WUQ3cxjKNlC9QgX/81TEeh9yzt42esU2WOYNpdrECipp279chR9CgTZyTPjLxBmCrB9pKVlGYsnVgnkKp88x+5za93aOfJLauu7/3aR60IWlau//mbPgYNVn0iu+b6qY6JD4Z3f//vKTyC8029/z/Gw/qPR4mnXHDoPLS2uLbDP2pif/81TEZx/6quI2S9cCDxsXc8ihCtUrKgEPoYyEIC2VNTQIwdw0KpayG6Tlsw6g1SsHb0v0nOl4VmhPaR2vNW8r0K0eGBPJHkycNaKmrpUp8yHAyaLr/XQPIomp1FBv7rRNT5EDVk6KKP+ZE//Ua4fFRWmT9nUSdHr/81TEUh3rBtIOZMsWzbM8qsgmdb/ucFc5SsrLQ5uyUmH1wpFh4nLCENF5x29XFTbqm13e6C43EnJd/BGfL0+NIZQlsfY0JFCoSWVuKso/FyK4grNeb/G903f++ouB66aj71usT+WlIR2QFhg4fMa3+o+LjEkS51P/81TERR36vuo+S88OobNHDiLmM3+phg1Jhk0dHJ7H+ruhhzM//9v/7GKOmQCnP+uclgqPNO6d7+KBU6JAg9MgkkIKEgk5BjGSkvlAP+SNWLy/gOEZtg1iMKh1EgskpfAeEzms66Iio/iACCG1VStkKNUaKjjlRP//81TEOBj6vtI2Q8qSqYVTobarKYa51IyI/9ECAcEjjmc2la2PVFRERLtb/W/zVeJxEqYnp9z9nyu7Zg4hmdu3k1bRxGUEqNALzamKblVi/NUFmvnUt5GEEFixCPd6amqH1L/X4TFw+HWHGUjkf8pUt2+8LMPWT/7/81TEPxlCbuI2Ssp2qh0gxRv3rp6sYprLVGVRjoN71iFAVMPLl3y1n2NCauJ7TS1N3+mb1B40ok7d/6fKAakAMuOR6s+OkdnXxJE5/PdN6IxNTpYc+g6GqVjGLG1/9xCksJkaAqlm5uZn0z+lqjCBzvVzfUSRv///81TERRoaXuY+S0sSBiGE1t97bO+Ze3sOFBCXY21ZRUDnyo3dv8w34vuZ8YbC3H3qttZEYTUSclH+a7Y8RH7e4PNU28EWP6BlUaRbjdcIpDZ83PFdFkAxxqv/5fm9/XTYiYgRMLds7/+v/L22cpVWyJG0a09c1k3/81TERx3qZtpeecui0KGAVGVOTVfxwgdH/+MHkDQ4wqi76JEWREJ2+9zDBO/1rWFw882afZVx1e1lKGWvTXI0XSmZSQfLm7pDvvPpTcFLsFzFXBgJGhXRfHZ96/c0VCEWZ6Gp70vi1fmVjjyAOxiSuv7fUdYdBaH/81TEOhuattI2ecVqMIwoQ1k060CwygoapavqKZWIxp2/RykswWRK6025Kp7FOzmWquy7oi3crBgqFhZYRfmP/UqSRKsgmcgGDABLDEFcgApQBlYB66kEo3TG7H/ney+ka5MxZubHexe9/DuMzFOCQIAgLf/mBMH/81TENhcJ8t42HgSSRYOcQ9UW3hiDqnvyyMys7P/kRUIZwgcCTUyTrX4q2x7OuRFSw7XVt/iUBSUlu/H7kELNCVcoBsBFR4Uh/ifJq5Yc7DKRD4wOgQC3/lISRFVv/zKIKHsrtqdmylPVbEOUXMQUiyIcrI/5VMj/81TERBdiuv5eS8qGVH1ulaO7unPW+rPrl/73YzncYYVzphpH+OV/SAUAIIy/gZNFY0RRQSd0DpOjLgGUmhVKjva2VO5l1rhgPxgGqS5df/foHzrzJJ/9/yE+BsHADnjud0Or873mdDC3EDhp9/7H7Im65uZnBt7/81TEURbKAs5eisa0pNKxamNVp+7alKputDwtrltHcojPDp47GSRjNDVKpxVCsZXQ9MU1asMkTh4131zC4qAWMiEbhyI9flF3ZiLTLtlpj6PR5uKB5xg8o6maAzySxx0FRQOqEhKFijVkmTgzvuawNvt9tNeql0T/81TEYBdxjt42M85qHZqat2A/cJc6vJf3xhsThWzbOvfGeC+54q9FFtjf//sxLQDQicipT+nb0iIl+i3HR8z//iIe/buOh/euaAT8lJTyogIHjxZ5woHgIUklVMoDetdiTbXDfeiWsBxWkpdsJy14ENWw3f5kuBz/81TEbRbB6u4+eYa2ll6sazLL4dungmiYo5CVmWHPg1JoUVlqbJSzyD1yIOn/pLhauoYjSlVSKlv5ynBi52a3MHc9grljEHn50eWcMENNM6MaUYmhXVt/XZcwACQRu/A/k1hvhSwpIcaUW5SEg4fbOcZaPKyVy6r/81TEfRdqPuY+YMTuVq1MhNi17KW+FDapuOxLLVGUjTMrJMg4HIUxxEUUrbejNcjNKaL3KyNJMr6eqTrYo4uUHAwLHqFOs30/6K8QCEbf+OxGQh3DO0QSjAyLcBu0/i1n1QvqYACQCCyICxhNGzGLvvVOzL75e5//81TEihcB+so+ewqU9t1/r4BGvDxd747//9qbIzo2dhEJlFS6QbouVMHlsEziI5Z5OFov037UKNL9/vXbkBAiX/j51Fwx0eZlxdTDpVJInbhChwqouvSXtJNHoqJgya7XfMK3M9ZuFmVsdmShQoUHAo1XR9rJ1Z3/81TEmRchisX+G8xsEOuxCjijHmD0LNShSTRcSjDygWijHbUoNU002sP9tf61kZACs7kg/2FUyShey8UpRpRwi1cZboWPUwF0GKNkksnS6Lk3eJhdX4HT8TEDVaBhmHAsOt1kdTV/92jQtTbHWeNEcuiRFQqWYob/81TEpxchjsH+eYrsSwGMXQWQPW0mKMs3byirnJq/tWqfoJlCT/iZ86P7PI3DtGVCLwUxEN6KMr8eDy/BV4+q97jJDL0LaKA2zyBGMcysUN/3hyqJHKmXHsM/t7NRKnHtM96PobaQrVzOq0xVZAessypL+vdMmLb/81TEtRdZmsoWM9Bqh23dohawFSbaktA//5S0eS2AgkRZ01LPdzB94vPQiVSokdtECnp7iwcnefs50a9OycKd/+xbQvc3uwETvP29V5n7tVEsqQwo12Ob/WrKRts5xVbzVQClDdgEINthB27amnnAEWrdgNCZ4QH/81TEwhayGr3+YMUsjVow60zXp774GST3xKM5bvzU/avY2OXLL7venE/N3f7lASOeUFhC/+8O+WMJDByJgNDO6f/7o4ooxlR0AwxsU50/kIo5c9wSLlD9veQw7GfUixM3YkW4+owwO7l3H9e+tYozooyJyDDRIgf/81TE0hciBtY+wYTaAv7JMJ3sxN15VleqZfMZpaqdS6Ub7jThIGu1UURIpjUKXVWoOGjAYXDsogKlqti+qEFlaJEazjGts9+20TKeLnPJqUbYSQF3XjXB9KnscLh9DRcVKNIOP8XUdppRkEQAKuy38D/3jhrbZbv/81TE4BhiOrn+DgY8Py2NWbL8heTvMVNXKPJAIrVmx7AfLSWTJ71C6Ld3PWpmFWGefdaaDqBIZDbLAZtzOamt6g5ZNmY3fvT/poQpKM/cl0WSDB8nLqpJr6dbdlKMMCALp37/xrSGltK4faIwK+9+IAwUdQGME3P/81TE6Rv56rH2fgqQXynYvTryjUtlNbGmfSEwTB7VqWzEHcfqmCjj6Du3Dw5GWUsFTexgwrN719dC7oyD7upEEhVXoZp26Ix3rzKl9lZ6p7I/7PLI+6ZkKYexEo9jHTd7yoX9lpQefHuWlFyk//rqtgAJhqS7DQH/81TE5Bd53ro+wsawnbiscpvVrVfEKoEwJUYzNWepF+ySz+3FQFjnD0KApDsYG7UWQeNKZtJ1Pm0v1/mXLQSKvukP/a/+goPm++YPrJjHOMOSiwJsjUlXjyzTiBzd/iC8UFnhPvX/sildEC0Hvo1UF5aTk2j3BTr/81TE8R9TMp4W0MsoYV/HnFbWVzkuzZUw1w3+m69Vua1IIsVWdQU981QXJchbTeZXxCq395c7fb6pZuS03k5228r5vcBHO7eolAeJwYN/Qu9DU1H3raOGsPnlJprQjyKMMAAoUo7v81GmS81xbMEowBMBiCPK68z/81TE3hkplqWeFhA0/QKyooE8HKNit0eKkoLLLJPoqu7OymcKN4ClnwYk9gI4NXv7l+W7sc7K6MwwMZyJ3nfDThZ4ik0jgID1R4cQBvS5ZhA8igO1Mpi9T906w63b/1dFFQIACgaTv/1IT4sd3f5RVV2iylhoHkn/81TE5Bg5hpDEXkx0KqOP5ReHbOFZ4eX6kzGUSCWJ3wDjU2/SU3qGlHz+3cqW+eAWK2sf1VXn7/fWpElpABbCuGsmlR5s6PEozYIAs1B081oS1hkyZQdpOICLmv/b7Cw5abv0KnACVNyQf/N41UZVYe/cpZUIxIv/81TE7hsZ0po+C8Q8rFFO2m27roeN2h9QmVYsXOgkm8dVgb3LrNkpKXMEZtOO6DsQJtnUmKoZ/5VVXZulwKeXxs/1DM9L81kN++1VcN9IULkDh5SDKe9oVBX0///2VfyrT0Z08K7YragpTYvqnwgtHckbW/SFYAb/81TE7BtJdo2eDgw4ExeqmZUu5dyBGEo+nT3uh0IrEdTQCEkSJLZyZz4bBK0aokkRKSmcqwCej+So4lpqMotrJFktrTSKMydX+NVaxxJLwvhf8KM274TCX8Tcsjujf4oEkDE6WnwkhMSEgRGyzMA/1Y3qYwR7FGf/81TE6RkKNnD2wkbMqkkikkmpE+pF2dqKP05i2ivDtGkNMjJQF3OQCxILmWlkwTMxpEBBIWFRU5FBZvxZv+tmKi00KslgWFhUj9QsKs1f////ULCv8VpMQU1FMy4xMDEgKGJldGEgMymqqqqqqqqqqqqqqqqqqqr/81TE7xrZxjAAwwzlqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TE7hhgvWDCY9I8qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqTEFNRTMuMTAxIChiZXRhIDMpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/81TElAAAA0gAAAAAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo=';
+let audio, noise, screams;
+function burstOfNoise(filter, from, to, seconds, volume, x) {
+  if (!audio || muted) return;
+  const source = audio.createBufferSource(), shape = audio.createBiquadFilter(), gain = audio.createGain(), pan = audio.createStereoPanner(), t = audio.currentTime;
+  source.buffer = noise; source.loop = true; shape.type = filter;
+  shape.frequency.setValueAtTime(from, t); shape.frequency.exponentialRampToValueAtTime(to, t + seconds);
+  gain.gain.setValueAtTime(volume, t); gain.gain.exponentialRampToValueAtTime(0.0005, t + seconds);
+  pan.pan.value = Math.max(-1, Math.min(1, x / W * 2 - 1)) * 0.7;
+  source.connect(shape).connect(gain).connect(pan).connect(audio.destination);
+  source.start(t, Math.random()); source.stop(t + seconds);
+}
+
+// ---------- Figures ----------
+// A person in a pressure suit, 34 units tall, standing on (x, y). `wave` moves the raised arm, `limbs` spreads arms and legs.
+function drawPerson(c, x, y, angle, wave, limbs = 0) {
+  c.save(); c.translate(x, y); c.scale(unit, unit); c.translate(0, -17); c.rotate(angle); c.translate(0, 17);
+  c.strokeStyle = '#eef1f7'; c.lineCap = c.lineJoin = 'round'; c.lineWidth = 5;
+  c.beginPath(); c.moveTo(-3 - 7 * limbs, -1); c.lineTo(-2, -13); c.lineTo(2, -13); c.lineTo(3 + 7 * limbs, -1);
+  c.moveTo(-3, -21); c.lineTo(-9 - 3 * limbs, -14 - 12 * limbs); c.moveTo(3, -21); c.lineTo(10, -27); c.lineTo(12 + 4 * Math.sin(wave), -36); c.stroke();
+  c.fillStyle = '#eef1f7'; c.beginPath(); c.roundRect(-5.5, -24, 11, 13, 3); c.fill();
+  c.fillStyle = '#d0342c'; c.fillRect(-5.5, -17, 11, 2);
+  c.fillStyle = '#eef1f7'; c.beginPath(); c.arc(0, -29, 6.5, 0, TAU); c.fill();
+  c.fillStyle = '#e8a33a'; c.beginPath(); c.ellipse(0.8, -29, 4.6, 3.9, 0, 0, TAU); c.fill();
+  c.restore();
+}
+// A rocket or missile that points along `angle`, `long` units from its centre to either end.
+function drawRocket(h, body, nose, band) {
+  const l = h.long, flame = l * rand(0.6, 0.9);
+  front.save(); front.translate(h.x, h.y); front.rotate(h.angle); front.scale(unit, unit);
+  const fire = front.createLinearGradient(-l, 0, -l - flame, 0);
+  fire.addColorStop(0, '#fff6d8'); fire.addColorStop(0.3, '#ffb347'); fire.addColorStop(1, 'rgba(255,80,30,0)');
+  front.fillStyle = fire; front.beginPath(); front.moveTo(-l + 2, -6); front.quadraticCurveTo(-l - flame * 0.5, -8, -l - flame, 0); front.quadraticCurveTo(-l - flame * 0.5, 8, -l + 2, 6); front.fill();
+  front.fillStyle = nose; front.beginPath(); front.moveTo(-l + 12, -5); front.lineTo(-l - 2, -15); front.lineTo(-l + 1, 0); front.lineTo(-l - 2, 15); front.lineTo(-l + 12, 5); front.fill();
+  front.fillStyle = body; front.fillRect(-l, -7.5, 2 * l - 18, 15);
+  front.fillStyle = 'rgba(10,15,40,.3)'; front.fillRect(-l, 2, 2 * l - 18, 5.5);
+  front.fillStyle = band; front.fillRect(l * 0.1, -7.5, 5, 15); front.fillRect(-l * 0.55, -7.5, 5, 15);
+  front.fillStyle = nose; front.beginPath(); front.moveTo(l - 18, -7.5); front.quadraticCurveTo(l - 6, -6, l, 0); front.quadraticCurveTo(l - 6, 6, l - 18, 7.5); front.fill();
+  front.restore();
+}
+// A satellite breaks into pieces, which fly on with half its speed and apart in all directions.
+// They are dangerous while they glow, for `hot` seconds, and then fade like the sparks of a firework.
+// Only `sharp` pieces, those of an explosion, destroy other satellites. Otherwise none would be left after the first missile.
+function smash(satellite, sharp) {
+  hazards.splice(hazards.indexOf(satellite), 1);
+  burstOfNoise('bandpass', 3500, 400, 0.6, 0.3, satellite.x);
+  const pieces = sharp ? 13 : 7, turn = rand(0, TAU);
+  for (let i = 0; i < pieces; i++) {
+    const a = turn + (i + rand(-0.3, 0.3)) * TAU / pieces, v = rand(140, 380) * unit;
+    hazards.push({ kind: 'shrapnel', x: satellite.x + Math.cos(a) * 10 * unit, y: satellite.y + Math.sin(a) * 10 * unit, vx: satellite.vx / 2 + Math.cos(a) * v, vy: satellite.vy / 2 + Math.sin(a) * v,
+      angle: a, spin: rand(-8, 8), long: 0, wide: rand(4, 8), age: 0, hot: sharp ? 0.9 : 0.5, sharp, colour: pick(['#ffd98a', '#8fb4ff', '#e8ecf5', '#ff9d5c']) });
+  }
+}
+
+// ---------- Rounds ----------
+function show(next) {
+  mode = document.body.dataset.mode = next;
+  $('panel').hidden = mode === 'play';
+  $('waves').style.display = muted ? 'none' : '';
+  document.body.dataset.players = balloons.length;
+  for (const [k, b] of balloons.entries()) $(['lives', 'lives2'][k]).innerHTML = [0, 1, 2].map(i => `<svg viewBox="-12 -14 24 37" class="${i < b.lives ? '' : 'gone'}"><path d="M0 13C-6 10-11 5-11-2C-11-8-6-13 0-13S11-8 11-2C11 5 6 10 0 13Z" fill="${b.body}"/><path d="M0 13q-3 4 0 9" stroke="#fff4ea" fill="none"/></svg>`).join('');
+  if (mode === 'paused') { $('head').textContent = 'Paused'; $('text').textContent = 'The fireworks are waiting for you.'; $('go').textContent = 'Resume'; }
+}
+
+function startOrResume(players = balloons.length || 1, versus = pvp) {
+  if (mode === 'play' || !gl) return;
+  if (!audio) {
+    audio = new AudioContext();
+    noise = audio.createBuffer(1, audio.sampleRate * 3, audio.sampleRate);
+    const samples = noise.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    audio.decodeAudioData(Uint8Array.from(atob(SCREAMS), c => c.charCodeAt(0)).buffer).then(buffer => screams = buffer);
+  }
+  if (mode !== 'paused') {
+    round++; nextLaunch = 0.8; pvp = versus;
+    wave = 0; nextSurprise = rand(14, 20); surprise = ''; nested.rockets = 0; goldenDue = false; gust = null; dive = null; waveClock = 0; banner = { text: 'Wave 1', age: 0 };
+    for (const f of fireworks) { gl.deleteVertexArray(f.vao); gl.deleteBuffer(f.buffer); }
+    fireworks.length = falling.length = glitter.length = scraps.length = notes.length = flyers.length = smoke.length = splashes.length = hazards.length = 0;
+    nextFlyer = 5; planeNext = false; nextLift = pvp ? Infinity : 1; lift = trip = diver = null; height = 0; here = places[0];
+    balloons = PLAYERS.slice(0, players).map((player, i) => ({ ...player, x: W / 2 + (2 * i - players + 1) * 70 * unit, y: H * 0.6, vx: 0, vy: 0, born: time, safeUntil: time + 2, shield: false, string: [], lives: 3, score: 0, turns: 0, fastUntil: 0, ghosts: [], loaded: [] }));
+    field = null;
+    steer = 'keys';
+  }
+  $('go').blur(); $('two').blur(); $('pvp').blur();
+  show('play');
+}
+
+function endDive() {        // all layers cool down, fall and fade
+  for (const f of fireworks) if (f.layer) { f.hot = Math.max(0, f.age); f.done = true; }
+  dive = null; nextLaunch = 1.2;
+}
+
+function revive(b, by) {        // the other player brings a balloon back
+  Object.assign(b, { lives: 1, x: by.x, y: by.y - 60 * unit, born: time + 0.2, safeUntil: time + 3 });
+  notes.push({ text: `${b.name} is back`, x: by.x, y: by.y - 44 * unit, age: 0 });
+  burstOfNoise('bandpass', 1500, 5000, 0.5, 0.3, by.x);
+  field = null; show('play');
+}
+
+function pop(f, b) {
+  if (mode !== 'play') return;        // the round has just ended
+  (f.struck ??= []).push(b);        // it cannot hit the same balloon again, nor give the "close one" bonus
+  if (b.shield) {
+    b.shield = false; b.safeUntil = time + 2.5;
+    burstOfNoise('bandpass', 2500, 700, 0.3, 0.35, b.x);
+    notes.push({ text: 'shield used', x: b.x, y: b.y - 44 * unit, age: 0 });
+    return;
+  }
+  burstOfNoise('highpass', 900, 3000, 0.16, 0.5, b.x);
+  for (let i = 0; i < 26; i++) {
+    const a = rand(0, TAU), v = rand(60, 420) * unit;
+    scraps.push({ x: b.x, y: b.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, spin: rand(-9, 9), size: rand(4, 11) * unit, age: 0, colour: b.body });
+  }
+  b.lives--;
+  const over = pvp ? !b.lives : !balloons.some(o => o.lives);
+  if (!b.lives && !over) { nextField = 8; notes.push({ text: `${b.name} is out`, x: b.x, y: b.y - 44 * unit, age: 0 }); }
+  if (dive && (f.layer || over)) endDive();        // a hit ends the dive, so that it costs one balloon at most
+  if (trip && over) { trip = { phase: 'down', age: 0 }; if (lift) lift.leaving = true; }        // the menu is over the city again
+  Object.assign(b, { born: time + 0.45, safeUntil: time + 3, vx: 0, vy: 0, string: [], turns: 0, fastUntil: 0, ghosts: [] });
+  if (!over) return show('play');
+  ended = time;
+  if (pvp) wins[1 - balloons.indexOf(b)]++;
+  const [points, other] = balloons.map(o => Math.floor(o.score)), alone = balloons.length === 1, record = alone && points > best;
+  if (record) { best = points; try { localStorage.setItem('fractal-fireworks-best', best); } catch {} }
+  $('head').textContent = record ? 'New best!' : alone ? 'Popped!' : pvp ? `${balloons.find(o => o.lives).name} wins!` : points === other ? 'A draw!' : `${points > other ? 'Red' : 'Blue'} wins!`;
+  $('text').textContent = alone ? `${points} points, popped in wave ${wave + 1}. ${record ? '' : `Your best is ${best}. `}` : `${pvp ? `Rounds won: red ${wins[0]}, blue ${wins[1]}` : `Red has ${points} points and blue has ${other}`}. The last balloon was popped in wave ${wave + 1}. `;
+  const popper = document.createElement('span');        // hidden by the style sheet when fractal names are switched off
+  popper.id = 'popper'; popper.textContent = `${alone ? 'Your last balloon' : 'It'} was popped by ${f.kind ? { satellite: 'a satellite', rocket: 'a rocket', missile: 'a missile', shrapnel: 'a piece of a satellite' }[f.kind] : `${f.owner ? 'a captured' : 'this'} fractal: ${f.name}`}.`;
+  $('text').append(popper);
+  $('go').textContent = '1 player';
+  show('over');
+}
+
+function addFirework(sparks, properties) {
+  const buffer = gl.createBuffer(), vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, sparks, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+  fireworks.push({ sparks, buffer, vao, arm: 0, bend: rand(-0.16, 0.16), angle: rand(0, TAU), flow: rand(-0.5, 0.5), trail: [], close: [], struck: [], passed: [], done: false, ...properties,        // the balloons that came close, were hit, and passed a layer of a dive
+    age: -properties.flight });        // negative while the rocket is flying, 0 at the burst
+}
+
+// ---------- Launching: the worker has finished a fractal ----------
+const worker = new Worker(URL.createObjectURL(new Blob([$('fractal-worker').textContent], { type: 'text/javascript' })));
+worker.onmessage = ({ data }) => {
+  if (data.round !== round || data.giant && !dive) return;
+  if (trip) {
+    // In space every fractal is the warhead of a missile. It aims at a satellite that will be on the screen and not too close to a balloon.
+    const flight = 3.2, ahead = h => [h.x + h.vx * flight, h.y + h.vy * flight];
+    const target = pick(hazards.filter(h => {
+      const [x, y] = ahead(h);
+      return h.kind === 'satellite' && !h.target && x > 0.06 * W && x < 0.94 * W && y > 0.06 * H && y < 0.8 * H && balloons.every(b => !b.lives || Math.hypot(x - b.x, y - b.y) > 230 * unit);
+    }));
+    if (trip.phase !== 'space' || !target) return;
+    const [x, y] = ahead(target), sx = rand(0.1, 0.9) * W;
+    target.target = true;
+    hazards.push({ kind: 'missile', x: sx, y: H + 80 * unit, sx, sy: H + 80 * unit, bx: x, by: y, vx: 0, vy: 0, bend: rand(-0.3, 0.3), flight, victim: target, angle: -Math.PI / 2, spin: 0, long: 38, wide: 7, age: 0,
+      radius: rand(105, 145) * unit, fractal: data, map: pick(mapNames) });
+    return burstOfNoise('lowpass', 200, 1500, 2.5, 0.2, sx);
+  }
+  // Later waves have larger fractals and faster rockets.
+  const level = mode === 'play' || mode === 'paused' ? 1.8 * wave : 0, margin = 40 * unit;
+  const radius = data.giant ? 190 * unit : rand(125, Math.min(300, 165 + 18 * level)) * unit, flight = rand(1.9, 2.5) - Math.min(0.5, 0.06 * level);
+  let x = rand(0.08, 0.92) * W, y = rand(0.1, 0.85) * H;
+  if (mode !== 'title' && mode !== 'over' && Math.random() < 0.75) {        // 3 of 4 aim at where a balloon is heading
+    const b = pick(balloons.filter(b => b.lives));
+    x = b.x + b.vx * 0.6 + rand(-1, 1) * radius;
+    y = b.y + b.vy * 0.6 + rand(-1, 1) * radius;
+  }
+  x = Math.max(margin, Math.min(W - margin, x)); y = Math.max(margin, Math.min(H - margin, y));
+  // The first firework that can reach a balloon or plane in the background on the screen is aimed at it.
+  const prey = !data.giant && flyers.find(p => !p.aimed && !p.fall && p.x + p.vx * flight > 0.1 * W && p.x + p.vx * flight < 0.9 * W);
+  if (prey) { prey.aimed = true; x = prey.x + prey.vx * flight; y = prey.y + prey.vy * flight; }
+  if (data.giant) { x = W / 2; y = H / 2; }        // the dive needs room on all sides
+  // Start anywhere on the edge of the screen, all sides included.
+  let along = rand(0, 2 * W + 2 * H), sx, sy;
+  if (along < W) [sx, sy] = [along, -20];
+  else if ((along -= W) < H) [sx, sy] = [W + 20, along];
+  else if ((along -= H) < W) [sx, sy] = [along, H + 20];
+  else [sx, sy] = [-20, along - W];
+  const firework = { x, y, sx, sy, radius, name: data.name, map: pick(pvp ? mapNames.filter(map => !['autumn', 'hot', 'winter', 'cool'].includes(map)) : mapNames),        // those are for the shots
+    phase: rand(0, 2),
+    flight, hot: rand(1.8, 2.4), spin: rand(0.08, 0.3) * (Math.random() < 0.5 ? -1 : 1) };
+  if (data.giant) {
+    // The dive: nested copies of one fractal that expand without end, each `ratio` times the size of the one around it.
+    // Between two layers there is a clear ring, and it takes the outer edge of the next layer `seconds` to cross it.
+    // A closed wall gets a hole of +-`half` radians, turned away from the last one by no more than the balloon can fly in that time.
+    // In a ring of separate fractals the gaps of the next layer are shifted by about half a step.
+    // A spiral expands so fast that its channel moves around the centre with 0.6 to 0.95 radians per second.
+    const { gates, spiral, sparks: a } = data, ratio = spiral ? spiral.ratio : 0.5 * data.inner;
+    const seconds = Math.max(1.4, 2.2 - 0.1 * wave) * (gates ? 0.85 : 1), half = Math.max(0.32, 0.46 - 0.015 * wave);
+    const growth = spiral ? Math.min(0.95, 0.6 + 0.04 * wave) * Math.abs(Math.log(ratio) / spiral.turn) : Math.log(2) / seconds;
+    Object.assign(firework, { flight: 2.4, hot: Infinity, arm: 2.6, inner: data.inner, growth, spin: spiral ? 0 : firework.spin * 0.4, flow: 0.15 });
+    banner = { text: gates ? 'Dive between them' : spiral ? 'Follow the spiral inwards' : 'Dive through the holes', age: 0 };
+    let hole = rand(0, TAU), angle = rand(0, TAU);
+    for (let layer = 1; layer <= dive.layers; layer++) {
+      let sparks = a;
+      if (!gates && !spiral) {
+        const kept = [], cx = Math.cos(hole), cy = Math.sin(hole);
+        for (let i = 0; i < a.length; i += 4) if (a[i] * cx + a[i + 1] * cy < Math.cos(half) * Math.hypot(a[i], a[i + 1])) kept.push(a[i], a[i + 1], a[i + 2], a[i + 3]);
+        sparks = new Float32Array(kept);
+        hole += rand(0.6, 0.7 * seconds) * (Math.random() < 0.5 ? -1 : 1);
+      }
+      addFirework(sparks, { ...firework, layer, angle, size: radius * ratio ** (layer - 1), phase: firework.phase + (spiral ? 1.6 : 0.3) * layer });
+      if (gates) angle += TAU / gates * rand(0.3, 0.7);
+      if (spiral) angle += spiral.turn;
+    }
+  } else {
+    // Each generation bursts 1.25 s after the one before it, and all of them glow until the last one is done.
+    if (nested.rockets) { nested.rockets--; Object.assign(firework, { nest: nested.depth, hot: 1.7 + 1.25 * nested.depth }); }
+    addFirework(data.sparks, firework);
+  }
+  burstOfNoise('bandpass', 500, 2600, 0.7, 0.05, sx);
+};
+
+// ---------- Main loop ----------
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = mode === 'paused' ? 0 : Math.min(0.034, (now - last) / 1000), playing = mode === 'play';
+  last = now;
+  time += dt;
+  const alive = playing || mode === 'paused', living = balloons.filter(b => b.lives), lead = living[0] ?? balloons[0];
+  for (const b of balloons) { b.out = time >= b.born; b.r = 24 * unit * Math.min(1, Math.max(0, (time - b.born) / 0.35)); }
+  const exposed = b => playing && b.lives && b.out && time > b.safeUntil && (!trip || trip.phase === 'space');        // can be hit
+
+  // The last sparks of a wave cool about 4 s after its last rocket has started, and the rest is a calm break.
+  let into = 0, wind = 0;
+  if (playing) {
+    for (const b of living) b.score += (trip ? 20 : 10) * dt;        // points count double on a trip
+    if (!trip && !dive) { waveClock += dt; nextSurprise -= dt; }
+    into = trip ? 0 : waveClock % WAVE;
+    if (Math.floor(waveClock / WAVE) > wave) { wave++; slant = rand(-0.8, 0.8); banner = { text: `Wave ${wave + 1}`, age: 0 }; }
+    // Every 28 to 44 s a surprise, never the same twice in a row. Not close to a break, which must stay calm.
+    // The first one is always a double burst. Triple bursts join in from wave 3 on.
+    if (nextSurprise <= 0 && into > 2 && into < 22) {
+      const odds = Object.entries({ giant: 1.5, twice: 0.9, thrice: wave >= 2 ? 0.9 : 0, wind: 1.05, golden: 1.3 }).filter(([kind]) => kind !== surprise && !(kind === 'giant' && (lift || pvp)));
+      let ticket = rand(0, odds.reduce((sum, [, weight]) => sum + weight, 0));
+      surprise = surprise ? odds.find(([, weight]) => (ticket -= weight) < 0)[0] : 'twice';
+      nextSurprise = rand(28, 44);
+      if (surprise === 'giant') { dive = { layers: Math.min(8, 4 + Math.floor(wave / 2)) }; worker.postMessage({ round, giant: true }); }
+      if (surprise === 'twice') nested = { rockets: 3, depth: 1 };
+      if (surprise === 'thrice') nested = { rockets: 2, depth: 2 };
+      if (surprise === 'wind') { gust = { age: 0, side: Math.random() < 0.5 ? -1 : 1 }; burstOfNoise('bandpass', 250, 900, 5.5, 0.3, W / 2); }
+      if (surprise === 'golden') { goldenDue = true; nextStar = 0.5; burstOfNoise('highpass', 7000, 11000, 1.6, 0.06, W / 2); }
+      banner = { text: { wind: 'Gust of wind', golden: 'Golden star: catch it' }[surprise] ?? '', age: 0 };
+    }
+    if (gust) {        // 1 s of warning, then about 4 s of wind
+      gust.age += dt;
+      wind = gust.side * 230 * unit * Math.max(0, Math.min(1, (gust.age - 1) / 0.6, (5.4 - gust.age) / 0.6));
+      if (gust.age > 5.4) gust = null;
+    }
+  }
+  nextLaunch -= dt;
+  if (nextLaunch <= 0 && into < WAVE - REST && !dive && !trip && gl) {
+    worker.postMessage({ round });
+    nextLaunch = (playing ? Math.max(0.3, 2.4 * 0.82 ** (1.8 * wave)) : 1.3) * rand(0.8, 1.2);
+  }
+
+  // ---------- The trip to space: up, one wave there, and down again ----------
+  let scroll = 0;        // how far everything moves down on the screen in this frame because the balloon rises
+  if (trip) {
+    trip.age += dt;
+    const p = Math.min(1, trip.age / CLIMB), before = height;
+    if (trip.phase === 'up') height = p * p * (3 - 2 * p);
+    if (trip.phase === 'down') height = Math.min(height, 1 - p * p * (3 - 2 * p));
+    scroll = (height - before) * 1.9 * H;
+    if (trip.phase === 'up' && p === 1) {
+      Object.assign(trip, { phase: 'space', age: 0, nextSatellite: 0, nextRocket: 3, nextMissile: 2.5 });
+      here = places[1 - places.indexOf(here)];        // the way down leads to the other city
+      lift.leaving = true; for (const b of living) b.safeUntil = time + 1.5;
+    } else if (trip.phase === 'down' && p === 1) {
+      trip = diver = null; height = 0; hazards.length = 0;
+      waveClock = (wave + 1) * WAVE; nextLaunch = 0.8; nextLift = wave + 3; nextFlyer = 6; for (const b of living) b.safeUntil = time + 1;
+    } else if (trip.phase === 'space' && trip.age < WAVE - REST && playing) {
+      const pace = Math.min(1.6, 0.6 + 0.15 * (wave - 1));        // 0.6 in wave 2, the first one with a trip
+      if ((trip.nextSatellite -= dt) <= 0 && hazards.filter(h => h.kind === 'satellite').length < 8 * pace) {        // from any side, across the middle
+        trip.nextSatellite = rand(0.4, 0.8) / pace;
+        const a = rand(0, TAU), x = W / 2 + Math.cos(a) * (W / 2 + 90 * unit), y = H / 2 + Math.sin(a) * (H / 2 + 90 * unit), v = rand(100, 200) * unit;
+        const course = Math.atan2(rand(0.2, 0.8) * H - y, rand(0.2, 0.8) * W - x);
+        hazards.push({ kind: 'satellite', x, y, vx: Math.cos(course) * v, vy: Math.sin(course) * v, angle: rand(0, TAU), spin: rand(-0.5, 0.5), long: rand(34, 56), wide: 9, age: 0 });
+      }
+      if ((trip.nextRocket -= dt) <= 0) {        // from the Earth past the balloon, after 1.5 s with only its path drawn
+        trip.nextRocket = rand(1, 1.8) / pace;
+        const x = rand(0.05, 0.95) * W, y = H + 90 * unit, v = rand(430, 600) * unit, b = pick(living), angle = Math.atan2(b.y - y, b.x + rand(-130, 130) * unit - x);
+        hazards.push({ kind: 'rocket', x, y, vx: Math.cos(angle) * v, vy: Math.sin(angle) * v, angle, spin: 0, long: 44, wide: 7, age: -1.5 });
+        burstOfNoise('lowpass', 250, 1300, 2.2, 0.2, x);
+      }
+      if ((trip.nextMissile -= dt) <= 0) { trip.nextMissile = rand(2.4, 3.6) / (pace + 0.3); worker.postMessage({ round }); }
+    } else if (trip.phase === 'space' && !lift && playing) lift = { x: lead.x < W / 2 ? 0.7 * W : 0.3 * W, y: -60 * unit, age: 0, words: 'Let’s jump down!' };
+  } else if (playing && !lift && !dive && wave >= nextLift && into > 5 && into < 18) lift = { x: lead.x < W / 2 ? 0.74 * W : 0.26 * W, y: H + 300 * unit, age: 0, words: 'Hop on!' };
+  if (lift) {
+    lift.age += dt;
+    const riding = trip?.phase === 'up', ease = 1 - Math.exp(-dt * (riding ? 1.6 : 0.9));
+    if (lift.leaving) lift.y -= (lift.speed = (lift.speed ?? 60) + 170 * dt) * unit * dt;
+    else {
+      const come = trip && !riding ? Math.max(0, Math.min(1, (lift.age - 5) / 6)) : 0;        // in space it comes to you after a while
+      lift.home ??= lift.x;
+      lift.x += ((riding ? W / 2 : lift.home + (lead.x - lift.home) * come) - lift.x) * ease;
+      lift.y += (0.6 * H + (lead.y - 0.6 * H) * come + Math.sin(lift.age * 1.3) * 10 * unit - lift.y) * ease;
+      if (!trip && lift.age > 13) { lift.leaving = true; lift.words = ''; nextLift = wave + 1; }        // missed: it comes again in the next wave
+      if (lift.words && playing && lift.age > 1 && living.some(b => b.out && Math.hypot(b.x - lift.x, b.y - lift.y) < 78 * unit)) {        // one is enough, both go
+        const up = !trip;
+        trip = { phase: up ? 'up' : 'down', age: 0 }; lift.words = ''; gust = null; nested.rockets = 0; goldenDue = false;
+        if (!up) { lift.leaving = true; diver = { x: lift.x + 32 * unit, y: lift.y + 20 * unit, age: 0 }; }
+        for (const f of fireworks) { f.hot = Math.min(f.hot, Math.max(0, f.age)); f.done = true; f.nest = 0; }        // everything that glows cools down
+        burstOfNoise('bandpass', up ? 200 : 2500, up ? 1600 : 250, CLIMB, 0.3, W / 2);
+      }
+    }
+    lift.y += lift.leaving ? scroll : 0;
+    if (lift.leaving && lift.y < -120 * unit || lift.y > H + 700 * unit) lift = null;
+  }
+  for (const list of [fireworks, falling, glitter, flyers, smoke, splashes, hazards]) for (const o of list) { o.y += scroll; if (o.sy !== undefined) o.sy += scroll; if (o.by !== undefined) o.by += scroll; }
+
+  // Balloons: they drift towards the wanted velocity with a delay of about 1/6 s, which makes them feel light.
+  if (playing) for (const [i, b] of living.entries()) {
+    const top = (time < b.fastUntil ? 690 : 430) * unit, [up, left, down, right] = b.keys.map((key, k) => keys.has(key) || balloons.length === 1 && keys.has(PLAYERS[1].keys[k]));
+    let wx = right - left, wy = down - up;
+    if (wx || wy) { steer = 'keys'; const l = Math.hypot(wx, wy); wx *= top / l; wy *= top / l; }
+    else if (steer === 'pointer' && balloons.length === 1) {
+      wx = (pointer.x - b.x) * 6; wy = (pointer.y - b.y) * 6;
+      const l = Math.hypot(wx, wy);
+      if (l > top) { wx *= top / l; wy *= top / l; }
+    }
+    wx += Math.sin(time * 1.1 + 2 * i) * 7 * unit; wy += Math.sin(time * 1.8 + 2 * i) * 14 * unit;
+    wx += wind;
+    if (trip?.phase === 'up') { wx = (lift.x - (62 + 52 * i) * unit - b.x) * 6; wy = (lift.y - 14 * unit - b.y) * 6; }        // held by the passenger
+    const follow = 1 - Math.exp(-dt * 6);
+    b.vx += (wx - b.vx) * follow; b.vy += (wy - b.vy) * follow;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+  }
+  if (living.length > 1) {        // two balloons bounce off each other
+    const [a, b] = living, dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, deep = a.r + b.r - d;
+    if (deep > 0 && a.out && b.out) {
+      const nx = dx / d, ny = dy / d, v = Math.min(0, (b.vx - a.vx) * nx + (b.vy - a.vy) * ny);
+      a.x -= nx * deep / 2; a.y -= ny * deep / 2; b.x += nx * deep / 2; b.y += ny * deep / 2;
+      a.vx += v * nx; a.vy += v * ny; b.vx -= v * nx; b.vy -= v * ny;
+    }
+  }
+  for (const b of living) { b.x = Math.max(26 * unit, Math.min(W - 26 * unit, b.x)); b.y = Math.max(30 * unit, Math.min(H - 34 * unit, b.y)); }
+
+  // ---------- The field that brings back the other player ----------
+  if (playing && living.length < balloons.length) {
+    const [b] = living, R = REACH * unit;
+    if (dive || trip && trip.phase !== 'space') { field = null; nextField = Math.max(nextField, 3); }        // no room for it
+    else if (!field && (nextField -= dt) <= 0) {        // at some distance, so that it takes a flight to get there
+      do field = { x: rand(0.15, 0.85) * W, y: rand(0.24, 0.66) * H, age: 0, held: 0 }; while (Math.hypot(field.x - b.x, field.y - b.y) < 0.28 * Math.min(W, H));
+      burstOfNoise('bandpass', 700, 1600, 0.8, 0.2, field.x);
+    }
+    if (field) {
+      field.age += dt;
+      const inside = b.out && Math.hypot(field.x - b.x, field.y - b.y) < R;
+      field.held = Math.max(0, field.held + (inside ? dt : -dt / 4));        // it shrinks slowly while nobody is inside
+      if (field.held >= HOLD) revive(balloons.find(b => !b.lives), b);
+      else if (field.age > STAY && !inside) { field = null; nextField = rand(12, 20); }
+    }
+  }
+
+  // ---------- Sky ----------
+  sky.globalCompositeOperation = 'source-over'; sky.globalAlpha = 1;
+  const veil = Math.max(0, Math.min(1, 1.5 - 1.7 * height));        // on the way to space the city sinks and fades
+  if (height) sky.drawImage(space, 0, -0.4 * H * height, W, 1.4 * H);
+  if (veil) {
+    sky.save(); sky.translate(0, 1.9 * H * height);
+    sky.globalAlpha = veil; sky.drawImage(here.scene, 0, 0, W, H);
+    for (const [i, star] of here.twinkling.entries()) {
+      sky.globalAlpha = veil * star.light * (0.8 + 0.2 * Math.sin(time * (1.3 + i % 5 * 0.4) + i));
+      sky.fillStyle = star.colour; sky.beginPath(); sky.arc(star.x, star.y, star.size, 0, TAU); sky.fill();
+    }
+    const layers = [[here.scene, 'source-over', veil]];
+    if (here.buildings) {
+      // The northern lights: three folded curtains of rays that add up where they overlap. Waves of brightness run along them.
+      // They move slowly, so 20 pictures per second are enough.
+      const w = aurora.width, h = aurora.height, t = calm ? 0 : time, due = Math.abs(time - auroraTime) > 0.045, sum = due && new Float32Array(3 * w * h);
+      if (due) for (let k = 0; k < 3; k++) for (let i = 0, n = 230; i < n; i++) {
+        const s = i / n, x = (1.3 * s - 0.15 + 0.055 * Math.sin(9 * s + 0.13 * t + 2 * k) + 0.022 * Math.sin(27 * s - 0.23 * t + k)) * w;
+        const y = h * (0.76 - 0.13 * k - 0.09 * Math.sin(3.4 * s + 1.9 * k + 0.05 * t) - 0.022 * Math.sin(15 * s + 0.19 * t + k));
+        const rays = 0.5 + 0.3 * Math.sin(131 * s + 2.2 * Math.sin(29 * s + 0.5 * t) + k) + 0.2 * Math.sin(61 * s - 0.8 * t), wave = 0.5 + 0.5 * Math.sin(5.5 * s - 0.17 * t + 2.4 * k), tall = h * (0.2 + 0.24 * rays + 0.12 * wave);
+        const light = (0.05 + 0.3 * rays * rays) * (0.25 + 0.75 * wave) * (1 - 0.22 * k), wide = 0.017 * w;
+        for (let c = Math.max(0, Math.ceil(x)); c < Math.min(w, x + wide); c++) {        // soft at the sides, so that neighbours merge
+          const strong = light * Math.sin(Math.PI * (c - x) / wide) ** 2;
+          for (let r = Math.max(0, Math.ceil(y - tall)); r < Math.min(h, y); r++) {
+            const o = 3 * (r * w + c), v = 3 * Math.floor(64 * (y - r) / tall);
+            sum[o] += strong * RAY[v]; sum[o + 1] += strong * RAY[v + 1]; sum[o + 2] += strong * RAY[v + 2];
+          }
+        }
+      }
+      if (due) {
+        const image = new ImageData(w, h), { data } = image;
+        for (let i = 0; i < w * h; i++) { data[4 * i] = sum[3 * i]; data[4 * i + 1] = sum[3 * i + 1]; data[4 * i + 2] = sum[3 * i + 2]; data[4 * i + 3] = 255; }
+        aurora.getContext('2d').putImageData(image, 0, 0); auroraTime = time;
+      }
+      layers.push([aurora, 'lighter', 0.8 * veil], [here.buildings, 'source-over', veil]);
+      sky.globalCompositeOperation = 'lighter'; sky.globalAlpha = 0.8 * veil; sky.drawImage(aurora, 0, 0, W, shore);
+      const roofs = Math.floor(0.6 * H);        // no building is higher
+      sky.globalCompositeOperation = 'source-over'; sky.globalAlpha = veil; sky.drawImage(here.buildings, 0, roofs * dpr, W * dpr, (H - roofs) * dpr, 0, roofs, W, H - roofs);
+    }
+    cloudDrift += (7 * unit + wind * 0.8) * dt;
+    for (const c of clouds) {
+      const w = 460 * c.depth * unit;
+      sky.globalAlpha = 0.4 * veil;
+      sky.drawImage(c.image, Math.round(((((c.x * W + cloudDrift * c.depth) % (W + w)) + W + w) % (W + w) - w) * dpr) / dpr, Math.round(c.y * H * dpr) / dpr, c.image.width / dpr, c.image.height / dpr);
+    }
+    // The water mirrors the city in strips that sway, and the northern lights from higher up in the sky.
+    if (height < 0.1) for (let y = shore, step = 3; y < H; y += step) {
+      const deep = (y - shore) / (H - shore), sway = Math.sin(y * 0.9 + (calm ? 0 : time * 2.1)) * (0.6 + 5 * deep) * unit;
+      for (const [layer, mode, alpha] of layers) {
+        sky.globalCompositeOperation = mode; sky.globalAlpha = 0.62 * alpha;
+        if (layer === aurora) sky.drawImage(aurora, 0, aurora.height * (0.86 - 0.7 * deep), aurora.width, 2, sway - 8 * unit, y, W + 16 * unit, step);
+        else sky.drawImage(layer, 0, (shore - 3 * unit - (y - shore) * 1.15) * dpr, W * dpr, step * dpr, sway - 8 * unit, y, W + 16 * unit, step);
+      }
+    }
+    if (height) {        // hides the line where the two pictures meet
+      const seam = sky.createLinearGradient(0, -0.3 * H, 0, 0.35 * H);
+      seam.addColorStop(0, '#04091900'); seam.addColorStop(0.46, '#040919'); seam.addColorStop(1, '#04091900');
+      sky.globalAlpha = 1; sky.fillStyle = seam; sky.fillRect(0, -0.3 * H, W, 0.65 * H);
+    }
+    sky.restore();
+  }
+
+  // ---------- Hot-air balloons and planes: dim, because they are no danger. A firework that bursts there brings them down ----------
+  nextFlyer -= dt;
+  if (playing && !trip && !dive && nextFlyer <= 0) {
+    nextFlyer = rand(15, 25);
+    const plane = planeNext, side = Math.random() < 0.5 ? -1 : 1;        // in turns, the balloon first
+    planeNext = !planeNext;
+    flyers.push(!plane ? { hot: true, x: W / 2 - side * (W / 2 + 50 * unit), y: rand(0.2, 0.45) * H, vx: side * 42 * unit, vy: -4 * unit, tilt: 0, age: 0 }
+      : { x: W / 2 - side * (W / 2 + 60 * unit), y: rand(0.12, 0.35) * H, vx: side * 105 * unit, vy: 0, tilt: 0, age: 0 });
+  }
+  for (const p of flyers) {
+    p.age += dt; p.x += (p.vx + wind * 0.7) * dt; p.y += p.vy * dt;
+    if (!p.fall && fireworks.some(f => !f.layer && f.age > 0.08 && f.age < f.hot && Math.hypot(f.x - p.x, f.y - p.y) < 0.6 * f.radius)) {
+      p.fall = true; p.spin = rand(0.5, 0.9) * Math.sign(p.vx); p.vy = -30 * unit;
+      if (screams && !muted) {
+        const source = audio.createBufferSource(), gain = audio.createGain(), pan = audio.createStereoPanner();
+        source.buffer = screams; gain.gain.value = 0.55; pan.pan.value = Math.max(-1, Math.min(1, p.x / W * 2 - 1)) * 0.7;
+        source.connect(gain).connect(pan).connect(audio.destination);
+        source.start(audio.currentTime + 0.25, 0.25 + 1.7 * Math.floor(rand(0, 2)), 1.4);
+      }
+    }
+    if (p.fall) {
+      p.vy += 190 * unit * dt; p.tilt += p.spin * dt;
+      for (p.puff = (p.puff ?? 0) + dt * 40; p.puff > 1; p.puff--) smoke.push({ x: p.x + rand(-8, 8) * unit, y: p.y + rand(-8, 8) * unit, size: rand(5, 11) * unit, age: 0 });
+      if (p.y > shore + 14 * unit && !height) { p.gone = true; splashes.push({ x: p.x, y: p.y, age: 0 }); burstOfNoise('lowpass', 1800, 200, 0.9, 0.35, p.x); }
+    }
+  }
+  for (const q of smoke) {
+    q.age += dt;
+    sky.globalAlpha = 0.34 * (1 - q.age / 2.2); sky.fillStyle = q.age < 0.18 ? '#c9835a' : '#59617f';
+    sky.beginPath(); sky.arc(q.x, q.y - 12 * q.age * unit, q.size * (1 + q.age), 0, TAU); sky.fill();
+  }
+  sky.globalAlpha = 1;
+  for (const p of flyers) {
+    const dim = '#46507a', dark = '#363f64', faint = '#6d6a83';
+    sky.save(); sky.translate(p.x, p.y); sky.scale(unit * (p.hot || p.vx > 0 ? 1 : -1), unit); sky.rotate(p.hot || p.vx > 0 ? p.tilt : -p.tilt);
+    if (p.hot) {
+      const w = p.fall ? 0.62 + 0.12 * Math.sin(p.age * 21) : 1;        // the envelope collapses and flutters
+      sky.strokeStyle = dark; sky.lineWidth = 1.2; sky.beginPath(); for (const x of [-6, 6]) { sky.moveTo(x * w, 30); sky.lineTo(x, 45); } sky.stroke();
+      for (const [half, colour] of [[31, dim], [21, dark], [10, dim]]) {
+        sky.fillStyle = colour; sky.beginPath(); sky.moveTo(-half * 0.22 * w, 31);
+        sky.bezierCurveTo(-half * 0.5 * w, 20, -half * w, 10, -half * w, -8); sky.bezierCurveTo(-half * w, -46, half * w, -46, half * w, -8); sky.bezierCurveTo(half * w, 10, half * 0.5 * w, 20, half * 0.22 * w, 31); sky.fill();
+      }
+      if (!p.fall && Math.sin(p.age * 1.7) > 0.5) { sky.fillStyle = '#a8765c'; sky.beginPath(); sky.ellipse(0, 35, 2.2, 5, 0, 0, TAU); sky.fill(); }        // the burner
+      sky.fillStyle = faint; sky.strokeStyle = faint; sky.lineWidth = 1.6;        // two people, who throw up their arms when they fall
+      for (const x of [-3.6, 3.8]) { sky.beginPath(); sky.arc(x, 41, 2, 0, TAU); sky.fill(); if (p.fall) { sky.beginPath(); sky.moveTo(x - 3, 36 + Math.sin(p.age * 25 + x)); sky.lineTo(x, 45); sky.lineTo(x + 3, 36 - Math.sin(p.age * 25 + x)); sky.stroke(); } }
+      sky.fillStyle = dark; sky.fillRect(-7, 45, 14, 9);
+    } else {
+      sky.fillStyle = dark; sky.beginPath(); sky.moveTo(-30, -3); sky.lineTo(-46, -20); sky.lineTo(-38, -20); sky.lineTo(-19, -4); sky.fill();
+      sky.fillStyle = dim; sky.beginPath(); sky.moveTo(-44, -2); sky.quadraticCurveTo(-30, -7, 0, -7); sky.lineTo(28, -7); sky.quadraticCurveTo(44, -5, 46, 1); sky.quadraticCurveTo(42, 6, 24, 6); sky.lineTo(-14, 6); sky.quadraticCurveTo(-34, 4, -44, -2); sky.fill();
+      sky.fillStyle = dark; sky.beginPath(); sky.moveTo(10, 1); sky.lineTo(-14, 19); sky.lineTo(-22, 19); sky.lineTo(-8, 1); sky.fill();
+      sky.fillStyle = faint; for (let x = -24; x < 32; x += 5) sky.fillRect(x, -3, 2.2, 2.6);
+      if (p.age % 1.3 < 0.12) { sky.fillStyle = '#c0635c'; sky.beginPath(); sky.arc(0, 8, 2, 0, TAU); sky.fill(); }
+    }
+    sky.restore();
+  }
+  for (const w of splashes) {
+    w.age += dt;
+    sky.globalAlpha = 0.7 * Math.max(0, 1 - w.age / 1.6); sky.strokeStyle = sky.fillStyle = '#a9b4d6'; sky.lineWidth = 1.5 * unit;
+    for (const k of [1, 0.55]) { sky.beginPath(); sky.ellipse(w.x, w.y, 70 * w.age * k * unit, 14 * w.age * k * unit, 0, 0, TAU); sky.stroke(); }
+    for (let i = -5; i < 6; i++) { sky.beginPath(); sky.arc(w.x + i * 13 * w.age * unit, w.y - (150 - 14 * Math.abs(i)) * w.age * unit + 190 * w.age ** 2 * unit, 2.4 * unit, 0, TAU); if (w.age < 0.8) sky.fill(); }
+  }
+  sky.globalAlpha = 1;
+  for (let i = flyers.length - 1; i >= 0; i--) if (flyers[i].gone || Math.abs(flyers[i].x - W / 2) > W / 2 + 90 * unit || flyers[i].y > 2 * H) flyers.splice(i, 1);
+  while (smoke.length && smoke[0].age > 2.2) smoke.shift();
+  while (splashes.length && splashes[0].age > 1.6) splashes.shift();
+
+  // ---------- Falling stars: harmless, behind the fireworks. A shower means that nothing dangerous is left ----------
+  front.clearRect(0, 0, W, H);
+  const shower = into >= WAVE - REST && !fireworks.some(f => f.age < f.hot);
+  nextStar -= dt;
+  if (shower) nextStar = Math.min(nextStar, 0.05);
+  if (nextStar <= 0 && height < 0.1) {
+    nextStar = shower ? rand(0.015, 0.055) : rand(4, 9);
+    if (goldenDue) {        // slow, bright, and aimed to pass at some distance from a balloon
+      goldenDue = false;
+      const b = pick(living) ?? lead, side = b.x < W / 2 ? 1 : -1, x = Math.max(40 * unit, Math.min(W - 40 * unit, b.x + side * rand(120, 280) * unit)), vy = 200 * unit;
+      const from = x + rand(-160, 160) * unit;
+      falling.push({ golden: true, x: from, y: -20, vx: (x - from) / ((b.y + 20) / vy), vy, age: 0, life: 99 });
+    } else {
+      const a = shower ? slant + rand(-0.05, 0.05) : rand(-0.9, 0.9), v = rand(520, 950) * unit;
+      falling.push({ x: rand(-0.1, 1.1) * W, y: rand(-0.05, 0.6) * H, vx: Math.sin(a) * v, vy: Math.cos(a) * v, age: 0, life: rand(0.5, 1.1) });
+    }
+  }
+  for (const s of falling) {
+    s.age += dt; s.x += (s.vx + (s.golden ? wind * 0.7 : 0)) * dt; s.y += s.vy * dt;
+    const c = s.golden ? front : sky, tail = s.golden ? 0.75 : 0.16, x = s.x - s.vx * tail, y = s.y - s.vy * tail;
+    const streak = c.createLinearGradient(s.x, s.y, x, y), colour = s.golden ? '255,205,70' : '255,250,240';
+    streak.addColorStop(0, `rgba(${colour},.9)`); streak.addColorStop(1, `rgba(${colour},0)`);
+    c.globalAlpha = s.golden ? 1 : Math.sin(Math.PI * Math.min(1, s.age / s.life));
+    c.strokeStyle = streak; c.lineCap = 'round'; c.lineWidth = (s.golden ? 11 : 2) * unit;
+    c.beginPath(); c.moveTo(s.x, s.y); c.lineTo(x, y); c.stroke();
+    if (s.golden) {
+      // Pulsing glow, turning rays of light, and the star itself with a white-hot middle.
+      const pulse = 1 + 0.16 * Math.sin(time * 7), size = 82 * pulse * unit;
+      c.save(); c.translate(s.x, s.y); c.globalCompositeOperation = 'lighter';
+      const halo = c.createRadialGradient(0, 0, 0, 0, 0, size);
+      halo.addColorStop(0, 'rgba(255,225,140,.75)'); halo.addColorStop(0.35, 'rgba(255,190,60,.3)'); halo.addColorStop(1, 'rgba(255,170,40,0)');
+      c.fillStyle = halo; c.fillRect(-size, -size, 2 * size, 2 * size);
+      for (let i = 0; i < 8; i++) {
+        const a = i * TAU / 8 + time * 0.7, long = (i % 2 ? 46 : 84) * pulse * unit, side = 3.2 * unit;
+        const ray = c.createLinearGradient(0, 0, Math.cos(a) * long, Math.sin(a) * long);
+        ray.addColorStop(0, 'rgba(255,245,205,.85)'); ray.addColorStop(1, 'rgba(255,205,70,0)');
+        c.fillStyle = ray; c.beginPath(); c.moveTo(-Math.sin(a) * side, Math.cos(a) * side); c.lineTo(Math.cos(a) * long, Math.sin(a) * long); c.lineTo(Math.sin(a) * side, -Math.cos(a) * side); c.fill();
+      }
+      c.globalCompositeOperation = 'source-over'; c.rotate(-time * 1.2);
+      const gold = c.createRadialGradient(0, 0, 0, 0, 0, 24 * unit);
+      gold.addColorStop(0, '#fffdf0'); gold.addColorStop(0.35, '#ffe98a'); gold.addColorStop(1, '#ffb81f');
+      c.fillStyle = gold; c.strokeStyle = '#fff6cf'; c.lineWidth = 1.6 * unit; c.lineJoin = 'round'; c.beginPath();
+      for (let i = 0; i < 10; i++) c.lineTo(Math.cos(i * TAU / 10) * (i % 2 ? 11 : 24) * unit, Math.sin(i * TAU / 10) * (i % 2 ? 11 : 24) * unit);
+      c.closePath(); c.fill(); c.stroke(); c.restore();
+      const caught = playing && living.find(b => b.out && Math.hypot(b.x - s.x, b.y - s.y) < 48 * unit);
+      s.shed = (s.shed ?? 0) + dt * 120;        // glitter: 120 pieces per second that stay behind and twinkle, 60 more when it is caught
+      for (let n = Math.floor(s.shed) + (caught ? 60 : 0); n > 0; n--) {
+        const a = rand(0, TAU), v = rand(10, caught ? 260 : 60) * unit;
+        glitter.push({ x: s.x + Math.cos(a) * rand(4, 34) * unit, y: s.y + Math.sin(a) * rand(4, 34) * unit, vx: Math.cos(a) * v, vy: Math.sin(a) * v + 45 * unit, age: 0, life: rand(0.6, 1.7), size: rand(3, 11) * unit, beat: rand(9, 22) });
+      }
+      s.shed %= 1;
+      if (caught) {
+        s.life = 0;
+        const gone = balloons.find(b => !b.lives);        // with two players it first brings back the one who is out
+        if (gone) revive(gone, caught);
+        else {
+          notes.push({ text: caught.lives < 3 ? '+1 balloon' : caught.shield ? '+200 points' : 'shield against one hit', x: caught.x, y: caught.y - 44 * unit, age: 0 });
+          if (caught.lives < 3) caught.lives++; else if (caught.shield) caught.score += 200; else caught.shield = true;
+          show('play');
+          burstOfNoise('bandpass', 1500, 5000, 0.5, 0.3, caught.x);
+        }
+      }
+    }
+    c.globalAlpha = 1;
+  }
+  for (let i = falling.length - 1; i >= 0; i--) if (falling[i].age > falling[i].life || falling[i].y > H + 150 * unit) falling.splice(i, 1);
+  front.globalCompositeOperation = 'lighter';
+  for (const g of glitter) {        // small four-pointed sparkles
+    g.age += dt; g.x += (g.vx + wind * 0.7) * dt; g.y += g.vy * dt; g.vx *= 0.985;
+    const size = g.size * (0.35 + 0.65 * Math.abs(Math.sin(g.age * g.beat))), inner = size * 0.16;
+    front.globalAlpha = Math.max(0, 1 - g.age / g.life);
+    front.fillStyle = g.beat > 16 ? '#fffbe8' : '#ffd34d';
+    front.beginPath();
+    for (let i = 0; i < 8; i++) front.lineTo(g.x + Math.cos(i * TAU / 8) * (i % 2 ? inner : size), g.y + Math.sin(i * TAU / 8) * (i % 2 ? inner : size));
+    front.fill();
+  }
+  front.globalAlpha = 1; front.globalCompositeOperation = 'source-over';
+  for (let i = glitter.length - 1; i >= 0; i--) if (glitter[i].age > glitter[i].life) glitter.splice(i, 1);
+  if (gust) {        // streaks of wind, visible from the warning on
+    for (let i = 0; i < 26; i++) {
+      const length = (90 + i * 37 % 120) * unit, span = W + 2 * length, x = (((i * 211 + gust.side * gust.age * (700 + i * 53 % 400)) * unit) % span + span) % span - length;
+      const y = (i + 0.5) / 26 * H + Math.sin(gust.age * 2 + i) * 9 * unit;
+      front.globalAlpha = 0.32 * Math.min(1, gust.age, (5.4 - gust.age) * 2);
+      front.drawImage(streak, x, y - 5 * unit, length, 6 * unit);
+    }
+    front.globalAlpha = 1;
+  }
+
+  // ---------- Fireworks: fly, burst, hit test, draw ----------
+  if (gl) gl.clear(gl.COLOR_BUFFER_BIT);
+  const share = fireworks.length > 30 ? 0.13 : 0.4;        // the glow is made of 4 in 10 sparks, or of fewer and brighter ones when there are many
+  for (const f of fireworks) {
+    const before = f.age;
+    f.age += dt;
+    f.angle += f.spin * dt;
+    f.x += wind * 0.7 * dt; f.sx += wind * 0.7 * dt;        // the wind carries rockets, warnings and sparks along
+
+    if (f.growth) f.radius = f.size * Math.exp(f.growth * Math.max(0, f.age - f.arm));
+    if (f.age < 0 && f.layer > 1) continue;        // all layers come in one rocket
+    if (f.prey && f.age < -LOCK) { const follow = 1 - Math.exp(-dt * 8); f.x += (f.prey.x + 0.3 * f.prey.vx - f.x) * follow; f.y += (f.prey.y + 0.3 * f.prey.vy - f.y) * follow; }
+    if (f.age < 0) {        // rocket
+      const p = 1 + f.age / f.flight, e = 1 - (1 - p) ** 1.6, side = Math.sin(Math.PI * e) * f.bend;
+      const x = f.sx + (f.x - f.sx) * e - (f.y - f.sy) * side, y = f.sy + (f.y - f.sy) * e + (f.x - f.sx) * side;
+      if (dt) f.trail.push([x + rand(-1, 1), y + rand(-1, 1)]);
+      if (f.trail.length > 34) f.trail.shift();
+      front.lineCap = 'round';
+      const piece = f.small ? 5 : 1;        // up to 72 small rockets fly at once, so their trails are drawn in longer pieces
+      for (let i = piece; i < f.trail.length; i += piece) {
+        const q = i / f.trail.length;
+        front.strokeStyle = f.owner?.light ?? mapColour(f.map, Math.floor(q * 15)); front.globalAlpha = q * q; front.lineWidth = 5 * q * unit;
+        front.beginPath(); front.moveTo(...f.trail[i - piece]); front.lineTo(...f.trail[i]); front.stroke();
+      }
+      front.globalAlpha = 1; front.fillStyle = '#fff';
+      front.beginPath(); front.arc(x, y, 4 * unit, 0, TAU); front.fill();
+      const warning = f.owner ? f.flight : 1.2;
+      if (f.age > -warning) {        // the dashed circle is the full size of the coming fractal. The one of a shot becomes solid when it stops following
+        const w = 1 + f.age / warning;
+        front.strokeStyle = f.owner?.light ?? mapColour(f.map, 8); front.lineWidth = f.owner ? 4 * unit : 2; front.globalAlpha = 0.45 + 0.5 * w;
+        front.setLineDash(f.owner && f.age > -LOCK ? [] : [3, 9]); front.beginPath(); front.arc(f.x, f.y, f.radius, 0, TAU); front.stroke(); front.setLineDash([]);
+        front.globalAlpha = 0.13 * w; front.fillStyle = mapColour(f.map, 8);
+        front.beginPath(); front.arc(f.x, f.y, f.radius * w, 0, TAU); front.fill();
+        front.globalAlpha = 1;
+      }
+      for (const b of living) if (exposed(b) && !f.layer && f.owner !== b && Math.hypot(b.x - x, b.y - y) < b.r + 4 * unit) pop(f, b);        // the rocket of a dive is harmless
+      continue;
+    }
+
+    if (f.nest && f.age > 0.15) {
+      // Up to six small rockets fly from the centre to the outermost sparks and burst into copies of the fractal,
+      // which do the same again if `nest` is 2. The copies keep a distance of 0.75 radii, so that they do not pile up.
+      const nest = f.nest - 1, a = f.sparks, small = new Float32Array(Math.floor(a.length / 16) * 4), tips = [];
+      f.nest = 0;
+      for (let i = 0; i < small.length; i += 4) small.set(a.subarray(4 * i, 4 * i + 4), i);        // every fourth spark is enough
+      const outward = Array.from({ length: small.length / 4 }, (_, i) => 4 * i).sort((i, j) => Math.hypot(small[j], small[j + 1]) - Math.hypot(small[i], small[i + 1]));
+      for (const i of outward) {
+        if (tips.length === 6) break;
+        if (tips.every(t => Math.hypot(small[t] - small[i], small[t + 1] - small[i + 1]) > 0.75)) tips.push(i);
+      }
+      const flight = 1.1, c = Math.cos(f.angle + f.spin * flight) * f.radius, s = Math.sin(f.angle + f.spin * flight) * f.radius;
+      for (const i of tips) addFirework(small, { x: f.x + c * small[i] - s * small[i + 1], y: f.y + s * small[i] + c * small[i + 1], sx: f.x, sy: f.y, radius: 0.4 * f.radius,
+        name: f.name, map: f.map, phase: f.phase + 0.4, flight, hot: 1.7 + 1.25 * nest, spin: -f.spin, small: true, whole: f.whole ?? a, nest });
+    }
+    if ((before < f.arm && f.age >= f.arm || before < 0) && !(f.layer > 1)) {
+      burstOfNoise('lowpass', 900, 60, 1.1, 0.5, f.x);
+      burstOfNoise('highpass', 5000, 2500, 1.8, 0.035, f.x);
+    }
+    for (const b of living) {
+      const dx = b.x - f.x, dy = b.y - f.y, d = Math.hypot(dx, dy);
+      if (f.age >= f.arm && f.age < f.hot && exposed(b) && !f.done && f.owner !== b && !f.struck.includes(b) && d < f.radius + 3 * b.r && d > (f.inner ?? 0) * f.radius - 3 * b.r) {
+        // Turn the balloon into the frame of the fractal and count the glowing sparks that touch it.
+        const c = Math.cos(f.angle), s = Math.sin(f.angle), bx = (c * dx + s * dy) / f.radius, by = (c * dy - s * dx) / f.radius;
+        const hit = (0.86 * b.r / f.radius) ** 2, near = ((pvp ? 3 : 2) * b.r / f.radius) ** 2, a = f.sparks;
+        let touching = 0, close = false;
+        for (let i = 0; i < a.length; i += 4) {
+          const grown = 1 - Math.exp(-f.age * (2.6 + 1.2 * a[i + 3])), q = (a[i] * grown - bx) ** 2 + (a[i + 1] * grown - by) ** 2;
+          if (q < near) { close = true; if (q < hit) touching++; }
+        }
+        if (close && !f.close.includes(b)) f.close.push(b);
+        if (touching >= 4) pop(f, b);        // a few stray sparks are forgiven
+      }
+      if (f.layer && !f.done && !f.passed.includes(b) && f.age > f.arm && f.inner * f.radius > d + b.r) {        // this layer is behind you
+        f.passed.push(b); b.score += 50;
+        notes.push({ text: `+50 layer ${f.layer} of ${dive.layers}`, x: b.x, y: b.y - 44 * unit, age: 0 });
+        burstOfNoise('bandpass', 700 + 250 * f.layer, 1400 + 500 * f.layer, 0.35, 0.25, b.x);
+        if (f.layer === dive.layers && living.every(b => f.passed.includes(b))) endDive();
+      }
+    }
+    if (playing && f.age >= f.hot && !f.done) {
+      f.done = true;
+      for (const b of f.close) if (b.lives && !f.struck.includes(b)) {
+        if (!pvp) { b.score += 50; notes.push({ text: '+50 close one', x: b.x, y: b.y - 44 * unit, age: 0 }); }
+        else if (b.loaded.length < LOADED) {        // captured, with a small picture of it
+          const icon = document.createElement('canvas'), c = icon.getContext('2d'), sparks = f.whole ?? f.sparks;
+          icon.width = icon.height = 64; c.fillStyle = b.light;
+          for (let i = 0; i < sparks.length; i += 32) c.fillRect(31 + 30 * sparks[i], 31 + 30 * sparks[i + 1], 2, 2);
+          notes.push({ text: b.taught ? 'captured' : `captured: ${b.trigger} fires it`, x: b.x, y: b.y - 60 * unit, age: 0 });
+          b.taught = true; b.loaded.push({ sparks, name: f.name, icon });
+          burstOfNoise('bandpass', 1800, 4200, 0.25, 0.2, b.x);
+        }
+      }
+    }
+
+    // Soft glow, then the sparks. While they fly outwards, older positions are drawn too, as trails.
+    // The giant is faint and harmless until it ignites, and flickers just before that.
+    const power = f.age < f.arm ? 0.42 + (f.age > f.arm - 0.8 ? 0.15 * Math.sin(f.age * 25) : 0) : f.arm ? 1 + 0.6 * Math.exp((f.arm - f.age) * 4) : 1;
+    const cooling = Math.max(0, f.age - f.hot), light = power * Math.max(0, 1 - cooling / 1.2) * (0.2 + (calm ? 0 : 0.35) * Math.exp(-f.age * 5));
+    if (light > 0) {
+      const c = parseInt(COLORMAPS[f.map].substr(48, 6), 16), strong = (f.layer ? 0.3 : 1) * light / 255;
+      gl.useProgram(glows); gl.bindVertexArray(null); gl.blendEquation(gl.FUNC_ADD);
+      gl.uniform2f(G.centre, f.x, f.y); gl.uniform1f(G.reach, Math.min(f.radius * 2.1, 520 * unit));
+      gl.uniform3f(G.light, (c >> 16) * strong, (c >> 8 & 255) * strong, (c & 255) * strong);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.useProgram(program);
+    }
+    gl.bindVertexArray(f.vao);
+    gl.uniform2f(U.centre, f.x, f.y);
+    for (const [name, value] of [['radius', f.radius], ['angle', f.angle], ['hot', Math.min(f.hot, 1e6)], ['phase', f.phase], ['flow', f.flow], ['row', (mapNames.indexOf(f.map) + 0.5) / mapNames.length], ['size', (f.layer ? Math.max(1.5, Math.min(6, f.radius / unit / 60)) : 3.1) * dpr * Math.max(0.75, unit)]]) gl.uniform1f(U[name], value);
+    // Overlapping sparks keep the brightest one (MAX): adding them up would turn dense places white.
+    // A faint pass of large soft dots is then added as glow.
+    gl.blendEquation(gl.MAX); gl.uniform1f(U.halo, 0);
+    for (let k = f.age < 1 ? 3 : 0; k >= 0; k--) {
+      if (f.age - k * 0.035 <= 0) continue;
+      gl.uniform1f(U.age, f.age - k * 0.035);
+      gl.uniform1f(U.gain, (k ? 0.4 / k : 1.1) * power);
+      gl.drawArrays(gl.POINTS, 0, f.sparks.length / 4);
+    }
+    gl.blendEquation(gl.FUNC_ADD); gl.uniform1f(U.halo, share); gl.uniform1f(U.gain, 0.022 / share * power);
+    gl.drawArrays(gl.POINTS, 0, f.sparks.length / 4);
+    if (f.owner && f.age < f.hot) {        // whose shot it is
+      front.strokeStyle = f.owner.light; front.lineWidth = 4 * unit; front.globalAlpha = 0.6;
+      front.beginPath(); front.arc(f.x, f.y, f.radius, 0, TAU); front.stroke(); front.globalAlpha = 1;
+    }
+    if (f.age < 2.4 && !f.small && !(f.layer > 1) && $('names').checked) {
+      front.font = `${Math.max(13, 14 * unit)}px ${FONT}`;
+      front.textAlign = 'center';
+      const half = front.measureText(f.name).width / 2 + 8;
+      front.globalAlpha = Math.min(1, f.age * 3, (2.4 - f.age) * 2) * (mode === 'play' ? 0.85 : 0.4);
+      front.fillStyle = '#fff4ea';
+      front.fillText(f.name, Math.max(half, Math.min(W - half, f.x)), Math.min(H - 10, f.y + f.radius + 20));
+      front.globalAlpha = 1;
+    }
+  }
+  for (let i = fireworks.length - 1; i >= 0; i--) if (fireworks[i].age > fireworks[i].hot + 1.9) {
+    gl.deleteVertexArray(fireworks[i].vao); gl.deleteBuffer(fireworks[i].buffer);
+    fireworks.splice(i, 1);
+  }
+
+  // ---------- Space: satellites, rockets, missiles and shrapnel ----------
+  for (const h of [...hazards]) {
+    h.age += dt;
+    if (h.kind === 'missile' && h.flight) {        // on a bent course to the place where its satellite will be
+      const p = Math.min(1, h.age / h.flight), e = p ** 1.35, side = Math.sin(Math.PI * e) * h.bend, x = h.x, y = h.y;
+      h.x = h.sx + (h.bx - h.sx) * e - (h.by - h.sy) * side; h.y = h.sy + (h.by - h.sy) * e + (h.bx - h.sx) * side;
+      if (dt && p < 1) { h.vx = (h.x - x) / dt; h.vy = (h.y - y) / dt; if (h.age > dt) h.angle = Math.atan2(h.vy, h.vx); }
+      if (p === 1) {
+        h.flight = 0;        // without its satellite it flies on at the speed of its last full step (this step was cut short)
+        if (hazards.includes(h.victim)) {
+          hazards.splice(hazards.indexOf(h), 1);
+          addFirework(h.fractal.sparks, { x: h.x, y: h.y, sx: h.x, sy: h.y, radius: h.radius, name: h.fractal.name, map: h.map, phase: rand(0, 2), flight: 0.01, hot: 1.5, spin: rand(-0.3, 0.3) });
+          burstOfNoise('lowpass', 1500, 40, 2, 0.8, h.x);
+          for (const o of [...hazards]) if (o.kind === 'satellite' && Math.hypot(o.x - h.x, o.y - h.y) < h.radius) smash(o, true);
+          continue;
+        }
+      }
+    } else if (h.age > 0) { h.x += h.vx * dt; h.y += h.vy * dt; h.angle += h.spin * dt; }
+    // How far a point is from the middle line of the object, minus its half width.
+    const gap = (x, y) => { const c = Math.cos(h.angle), s = Math.sin(h.angle), t = Math.max(-h.long * unit, Math.min(h.long * unit, (x - h.x) * c + (y - h.y) * s)); return Math.hypot(x - h.x - t * c, y - h.y - t * s) - h.wide * unit; };
+    if (h.age > 0 && !(h.age > h.hot)) for (const b of living) if (exposed(b) && trip && gap(b.x, b.y) < 0.86 * b.r) pop(h, b);
+    if (h.kind === 'satellite') {
+      const hit = !h.target && hazards.find(o => o.sharp && o.age > 0.15 && o.age < o.hot && gap(o.x, o.y) < o.wide * unit);
+      if (hit) { smash(h, false); continue; }        // shrapnel brings down other satellites, but not one that a missile is about to hit
+      front.save(); front.translate(h.x, h.y); front.rotate(h.angle); front.scale(unit, unit);
+      front.fillStyle = '#aab3c8'; front.fillRect(-h.long, -1.2, 2 * h.long, 2.4);
+      for (const side of [-1, 1]) {
+        const w = h.long - 15, x = side > 0 ? 15 : -h.long;
+        front.fillStyle = '#2f5fc4'; front.fillRect(x, -9, w, 18); front.strokeStyle = '#a9c6ff'; front.lineWidth = 1;
+        front.beginPath(); front.rect(x, -9, w, 18); front.moveTo(x, 0); front.lineTo(x + w, 0); for (let k = 1; k < 4; k++) { front.moveTo(x + k * w / 4, -9); front.lineTo(x + k * w / 4, 9); } front.stroke();
+      }
+      front.fillStyle = '#e2b04a'; front.fillRect(-10, -11, 20, 22); front.fillStyle = '#f7d98d'; front.fillRect(-10, -11, 20, 7);
+      front.fillStyle = '#eef1f7'; front.beginPath(); front.arc(0, 11, 8, 0, Math.PI); front.fill();
+      if (h.age % 1 < 0.15) { front.fillStyle = '#ff5a4a'; front.beginPath(); front.arc(0, -11, 2.4, 0, TAU); front.fill(); }
+      front.restore();
+    }
+    if (h.kind === 'shrapnel') {
+      const cold = h.age > h.hot;
+      front.save(); front.translate(h.x, h.y); front.rotate(h.angle); front.scale(h.wide * unit, h.wide * unit);
+      front.fillStyle = cold ? '#59617f' : h.colour; if (cold) front.globalAlpha = Math.max(0, 0.7 - 0.6 * (h.age - h.hot)); front.beginPath(); front.moveTo(-1.2, -0.5); front.lineTo(0.3, -1); front.lineTo(1.3, 0.1); front.lineTo(0.1, 0.9); front.fill(); front.restore();
+      if (!cold) { front.strokeStyle = h.colour; front.globalAlpha = 0.5; front.lineWidth = 2.5 * unit; front.beginPath(); front.moveTo(h.x, h.y); front.lineTo(h.x - h.vx * 0.12, h.y - h.vy * 0.12); front.stroke(); }
+      front.globalAlpha = 1;
+    }
+    if (h.kind === 'rocket') {
+      if (h.age < 0) {        // warning: the path it will take
+        front.strokeStyle = '#fff4ea'; front.lineWidth = 2 * unit; front.globalAlpha = 0.35 + 0.35 * (1.5 + h.age) / 1.5; front.setLineDash([10 * unit, 14 * unit]); front.lineDashOffset = -time * 120 * unit;
+        front.beginPath(); front.moveTo(h.x, h.y); front.lineTo(h.x + h.vx * 4, h.y + h.vy * 4); front.stroke(); front.setLineDash([]); front.globalAlpha = 1;
+      }
+      drawRocket(h, '#eef1f7', '#e2702f', '#2c3350');
+    }
+    if (h.kind === 'missile') {
+      if (h.flight) {        // warning: the size of the explosion, and cross hairs on the satellite
+        const p = h.age / h.flight, v = h.victim;
+        front.strokeStyle = '#ff5a4a'; front.lineWidth = 2 * unit; front.globalAlpha = 0.4 + 0.5 * p; front.setLineDash([4 * unit, 9 * unit]);
+        front.beginPath(); front.arc(h.bx, h.by, h.radius, 0, TAU); front.stroke(); front.setLineDash([]);
+        front.globalAlpha = 0.12 * p; front.fillStyle = '#ff5a4a'; front.beginPath(); front.arc(h.bx, h.by, h.radius * p, 0, TAU); front.fill(); front.globalAlpha = 0.9;
+        if (hazards.includes(v)) { front.beginPath(); for (let k = 0; k < 4; k++) { const a = k * TAU / 4 + time; front.moveTo(v.x + Math.cos(a) * 46 * unit, v.y + Math.sin(a) * 46 * unit); front.arc(v.x, v.y, 46 * unit, a, a + 0.7); } front.stroke(); }
+        front.globalAlpha = 1;
+      }
+      drawRocket(h, '#71805a', '#d23a30', '#f2c230');
+    }
+  }
+  for (let i = hazards.length - 1; i >= 0; i--) if (hazards[i].age > hazards[i].hot + 1.1 || hazards[i].age > 1 && Math.hypot(Math.max(0, Math.abs(hazards[i].x - W / 2) - W / 2), Math.max(0, Math.abs(hazards[i].y - H / 2) - H / 2)) > 150 * unit) hazards.splice(i, 1);
+
+  // ---------- The stratospheric balloon and its passenger ----------
+  if (trip && trip.phase !== 'space' && !calm) {        // streaks show the speed
+    front.strokeStyle = '#dfe8ff'; front.lineWidth = 1.5 * unit; front.globalAlpha = 0.3 * Math.sin(Math.PI * Math.min(1, trip.age / CLIMB));
+    front.beginPath();
+    for (let i = 0; i < 28; i++) { const long = (60 + i * 47 % 110) * unit, span = H + 2 * long, x = (i * 0.381966 % 1) * W, y = (((i * 313 * unit + height * 3.4 * H * (0.8 + i % 4 * 0.15)) % span) + span) % span - long; front.moveTo(x, y); front.lineTo(x, y + long); }
+    front.stroke(); front.globalAlpha = 1;
+  }
+  if (lift) {
+    front.save(); front.translate(lift.x, lift.y); front.scale(unit, unit);
+    front.strokeStyle = 'rgba(230,236,250,.7)'; front.lineWidth = 1.2; front.beginPath(); for (const x of [-14, 14]) { front.moveTo(x, -26); front.lineTo(0, -92); } front.stroke();
+    const skin = front.createRadialGradient(-22, -215, 8, 0, -190, 92);
+    skin.addColorStop(0, 'rgba(255,255,255,.85)'); skin.addColorStop(0.5, 'rgba(205,220,250,.5)'); skin.addColorStop(1, 'rgba(160,185,240,.35)');
+    front.fillStyle = skin; front.strokeStyle = 'rgba(240,245,255,.6)';
+    for (const half of [62, 38, 13]) { front.beginPath(); front.moveTo(0, -90); front.bezierCurveTo(-half * 0.35, -118, -half, -150, -half, -190); front.bezierCurveTo(-half, -268, half, -268, half, -190); front.bezierCurveTo(half, -150, half * 0.35, -118, 0, -90); if (half === 62) front.fill(); front.stroke(); }
+    const metal = front.createLinearGradient(-24, 0, 24, 0);
+    metal.addColorStop(0, '#f4f6fb'); metal.addColorStop(0.55, '#cfd6e4'); metal.addColorStop(1, '#8e99b3');
+    front.fillStyle = metal; front.beginPath(); front.moveTo(-13, -28); front.lineTo(13, -28); front.lineTo(25, 18); front.lineTo(-25, 18); front.fill();
+    front.fillStyle = '#1a2140'; front.beginPath(); front.roundRect(-9, -16, 18, 32, 7); front.fill();
+    front.fillStyle = '#8e99b3'; front.fillRect(-28, 18, 76, 4);
+    front.restore();
+    if (trip?.phase !== 'down') drawPerson(front, lift.x + 36 * unit, lift.y + 18 * unit, 0, time * 9);
+    if (lift.words && lift.age > 0.6) {
+      front.font = `600 ${Math.max(15, 19 * unit)}px ${FONT}`; front.textAlign = 'center';
+      const w = front.measureText(lift.words).width + 28 * unit, x = Math.max(w / 2 + 8, Math.min(W - w / 2 - 8, lift.x + 62 * unit)), y = lift.y - 62 * unit, h = 38 * unit;
+      front.fillStyle = '#fff'; front.beginPath(); front.roundRect(x - w / 2, y - h / 2, w, h, 14 * unit); front.fill();
+      front.beginPath(); front.moveTo(lift.x + 44 * unit, y + h / 2 - 2); front.lineTo(lift.x + 60 * unit, y + h / 2 - 2); front.lineTo(lift.x + 45 * unit, y + h / 2 + 13 * unit); front.fill();
+      front.fillStyle = '#14122e'; front.fillText(lift.words, x, y + 0.34 * Math.max(15, 19 * unit));
+    }
+  }
+  if (diver) {        // falls beside the balloon, opens a parachute near the ground and stays behind above
+    diver.age += dt;
+    const open = Math.max(0, Math.min(1, (diver.age - 0.66 * CLIMB) / 0.4)), follow = 1 - Math.exp(-dt * 2);
+    diver.x += (lead.x + 105 * unit * (lead.x > W / 2 ? -1 : 1) - diver.x) * follow;
+    diver.y += open ? -330 * open * unit * dt : (lead.y + 26 * unit - diver.y) * follow;
+    if (open) {
+      front.save(); front.translate(diver.x, diver.y - 26 * unit); front.scale(unit * open, unit * open);
+      front.strokeStyle = 'rgba(240,245,255,.7)'; front.lineWidth = 1; front.beginPath(); for (const x of [-34, -12, 12, 34]) { front.moveTo(0, 0); front.lineTo(x, -52); } front.stroke();
+      front.fillStyle = '#e8ecf5'; front.beginPath(); front.moveTo(-38, -48); front.bezierCurveTo(-34, -88, 34, -88, 38, -48); front.quadraticCurveTo(26, -56, 13, -50); front.quadraticCurveTo(0, -57, -13, -50); front.quadraticCurveTo(-26, -56, -38, -48); front.fill();
+      front.fillStyle = '#d0342c'; front.beginPath(); front.moveTo(-13, -50); front.bezierCurveTo(-12, -84, 12, -84, 13, -50); front.quadraticCurveTo(0, -57, -13, -50); front.fill();
+      front.restore();
+    }
+    drawPerson(front, diver.x, diver.y, open ? 0 : diver.age * 2.6, diver.age * 12, 1 - open);
+  }
+
+  if (field && alive) {        // a solid ring with a faint balloon in it, unlike the dashed circles of the fireworks
+    const R = REACH * unit, b = balloons.find(b => !b.lives), size = 24 * unit * (1 + 0.06 * Math.sin(time * 5)), grown = size + (R - size) * field.held / HOLD;
+    const seen = Math.min(1, field.age * 3) * (field.age > STAY - 3 && !field.held ? 0.55 + 0.45 * Math.sin(time * 12) : 1);        // it flickers before it goes
+    front.save(); front.translate(field.x, field.y);
+    front.fillStyle = front.strokeStyle = b.light; front.lineWidth = 2.5 * unit;
+    front.globalAlpha = 0.1 * seen; front.beginPath(); front.arc(0, 0, R, 0, TAU); front.fill(); front.globalAlpha = 0.9 * seen; front.stroke();
+    if (field.held) { front.globalAlpha = 0.3; front.beginPath(); front.arc(0, 0, grown, 0, TAU); front.fill(); front.globalAlpha = 1; front.lineWidth = 6 * unit; front.stroke(); }
+    front.globalAlpha = 0.75 * seen; front.textAlign = 'center'; front.font = `600 ${Math.max(14, 16 * unit)}px ${FONT}`; front.fillStyle = '#fff4ea';
+    front.fillText(`Stay here to bring ${b.name.toLowerCase()} back`, 0, R + 24 * unit);
+    front.scale(size, size); front.fillStyle = b.body; front.globalAlpha = 0.55 * seen; front.fill(BODY);
+    front.restore();
+  }
+
+  // ---------- Balloons ----------
+  for (const balloon of balloons) if (alive && balloon.lives && balloon.out && balloon.r > 0) {
+    const r = balloon.r;
+    const tilt = Math.max(-0.45, Math.min(0.45, balloon.vx / unit * 0.0009)), knotX = balloon.x - Math.sin(tilt) * 1.42 * r, knotY = balloon.y + Math.cos(tilt) * 1.42 * r;
+    const string = balloon.string, link = 7 * unit;
+    if (!string.length) balloon.tipAt = undefined;
+    if (!string.length) for (let i = 0; i < 11; i++) string.push({ x: knotX, y: knotY + i * link, px: knotX, py: knotY + i * link });
+    if (dt) for (const n of string) { const drag = 0.96 ** (60 * dt), vx = (n.x - n.px) * drag, vy = (n.y - n.py) * drag; n.px = n.x; n.py = n.y; n.x += vx + wind * 2.5 * dt * dt; n.y += vy + 620 * unit * dt * dt; }
+    for (let k = 0; k < 6; k++) {
+      string[0].x = knotX; string[0].y = knotY;
+      for (let i = 1; i < string.length; i++) {
+        const a = string[i - 1], b = string[i], ex = b.x - a.x, ey = b.y - a.y, l = Math.hypot(ex, ey) || 1, off = (l - link) / l / (i > 1 ? 2 : 1);
+        if (i > 1) { a.x += ex * off; a.y += ey * off; }
+        b.x -= ex * off; b.y -= ey * off;
+      }
+    }
+    front.strokeStyle = '#fff4ea'; front.lineWidth = 1.6 * unit; front.lineJoin = 'round';
+    front.beginPath(); string.forEach((n, i) => i ? front.lineTo(n.x, n.y) : front.moveTo(n.x, n.y)); front.stroke();
+
+    // Count how often the tip of the string goes around the balloon in one direction. The turns fade when it hangs still.
+    const tip = string.at(-1), at = Math.atan2(tip.y - balloon.y, tip.x - balloon.x), fast = time < balloon.fastUntil;
+    if (dt) {
+      const turned = at - (balloon.tipAt ?? at);
+      balloon.tipAt = at;
+      balloon.turns += Math.atan2(Math.sin(turned), Math.cos(turned)) / TAU;
+      balloon.turns = Math.sign(balloon.turns) * Math.max(0, Math.abs(balloon.turns) - 0.2 * dt);
+      if (fast || !playing || trip?.phase === 'up') balloon.turns = 0;
+      if (Math.abs(balloon.turns) >= TURNS) {
+        balloon.turns = 0; balloon.fastUntil = time + FAST;
+        notes.push({ text: 'Supercharged!', x: balloon.x, y: balloon.y - 44 * unit, age: 0 });
+        burstOfNoise('bandpass', 500, 5000, 0.9, 0.35, balloon.x);
+      }
+    }
+    // The string glows from its tip upwards: how far the turns have come, and then how much of the extra speed is left.
+    const share = fast ? (balloon.fastUntil - time) / FAST : Math.abs(balloon.turns) / TURNS;
+    if (share > 0.2 || fast) {
+      front.lineCap = 'round'; front.setLineDash([share * 10 * link, 1e4]);
+      front.beginPath(); for (let i = 10; i >= 0; i--) front.lineTo(string[i].x, string[i].y);
+      for (const [wide, alpha] of [[9, 0.25], [3.4, 1]]) { front.strokeStyle = '#ffe45c'; front.lineWidth = wide * unit; front.globalAlpha = alpha; front.stroke(); }
+      front.setLineDash([]); front.globalAlpha = 1;
+    }
+    if (fast) {        // fading copies of itself show the speed
+      if (dt) balloon.ghosts.push({ x: balloon.x, y: balloon.y, at: time });
+      front.fillStyle = balloon.light;
+      for (let k = 1; k < 6; k++) {
+        const g = balloon.ghosts.findLast(g => g.at < time - 0.045 * k);
+        if (g) { front.save(); front.translate(g.x, g.y); front.rotate(tilt); front.scale(r, r); front.globalAlpha = 0.34 - 0.06 * k; front.fill(BODY); front.restore(); }
+      }
+      front.globalAlpha = 1;
+    }
+    while (balloon.ghosts.length && balloon.ghosts[0].at < time - 0.3) balloon.ghosts.shift();
+
+    for (const [k, { icon }] of balloon.loaded.entries()) {        // the captured fractals circle around it
+      const a = 1.3 * time + k * TAU / LOADED, size = 0.85 * r;
+      front.drawImage(icon, balloon.x + 2.4 * r * Math.cos(a) - size, balloon.y + 2.4 * r * Math.sin(a) - size, 2 * size, 2 * size);
+    }
+    front.save();
+    front.translate(balloon.x, balloon.y); front.rotate(tilt); front.scale(r, r);
+    if (balloon.shield) {        // golden bubble, holds off one hit
+      front.fillStyle = 'rgba(255,205,70,.16)'; front.strokeStyle = '#ffd34d'; front.lineWidth = 0.1;
+      front.beginPath(); front.arc(0, 0.05, 1.5, 0, TAU); front.fill(); front.stroke();
+    }
+    if (time < balloon.safeUntil) {        // a fresh balloon cannot be popped for a moment: shown by a ring that runs out
+      front.strokeStyle = '#fff4ea'; front.lineWidth = 0.09;
+      front.beginPath(); front.arc(0, 0.05, 1.75, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, (balloon.safeUntil - time) / 2)); front.stroke();
+    }
+    front.fillStyle = balloon.knot;
+    front.beginPath(); front.moveTo(0, 1.2); front.lineTo(-0.2, 1.46); front.lineTo(0.2, 1.46); front.fill();
+    const skin = front.createRadialGradient(-0.35, -0.5, 0.05, 0, 0, 1.35);
+    skin.addColorStop(0, balloon.light); skin.addColorStop(0.35, balloon.body); skin.addColorStop(1, balloon.dark);
+    front.fillStyle = skin; front.fill(BODY);
+    front.save(); front.clip(BODY);
+    front.fillStyle = balloon.shade;
+    front.beginPath(); front.rect(-2, -2, 4, 4); front.ellipse(-0.22, -0.2, 1.08, 1.3, 0.25, 0, TAU, true); front.fill();
+    front.restore();
+    front.strokeStyle = balloon.rim; front.lineWidth = 0.05; front.stroke(BODY);
+    front.fillStyle = 'rgba(255,255,255,.8)';
+    front.beginPath(); front.ellipse(-0.45, -0.58, 0.13, 0.27, 0.6, 0, TAU); front.fill();
+    front.restore();
+  }
+
+  if (living.length > 1 && waveClock < 4) for (const b of living) {        // who flies with which keys
+    front.globalAlpha = Math.min(1, (4 - waveClock) * 2); front.fillStyle = '#fff4ea'; front.textAlign = 'center'; front.font = `600 ${Math.max(15, 18 * unit)}px ${FONT}`;
+    front.fillText(b.hint, b.x, b.y - 54 * unit); front.globalAlpha = 1;
+  }
+  for (const s of scraps) {
+    s.age += dt; s.vy += 500 * unit * dt; s.vx *= 0.98; s.x += s.vx * dt; s.y += s.vy * dt;
+    front.save();
+    front.globalAlpha = Math.max(0, 1 - s.age / 1.4); front.fillStyle = s.colour;
+    front.translate(s.x, s.y); front.rotate(s.spin * s.age);
+    front.beginPath(); front.moveTo(-s.size, 0); front.quadraticCurveTo(0, -s.size, s.size, -s.size * 0.3); front.quadraticCurveTo(0, s.size * 0.3, -s.size, 0); front.fill();
+    front.restore();
+  }
+  for (const n of notes) {
+    n.age += dt;
+    front.globalAlpha = Math.max(0, 1 - n.age / 1.2); front.fillStyle = '#fff4ea'; front.textAlign = 'center';
+    front.font = `600 ${20 * unit}px ${FONT}`;
+    front.fillText(n.text, n.x, n.y - 30 * n.age * unit);
+  }
+  banner.age += dt;
+  if (banner.age < 2.4 && alive) {
+    front.globalAlpha = Math.min(1, banner.age * 4, (2.4 - banner.age) * 2); front.fillStyle = '#fff4ea'; front.textAlign = 'center';
+    front.font = `600 ${Math.min(34 * unit, W / 15)}px ${FONT}`;
+    front.fillText(banner.text, W / 2, Math.max(105, H * 0.17));
+  }
+  front.globalAlpha = 1;
+  while (scraps.length && scraps[0].age > 1.4) scraps.shift();
+  while (notes.length && notes[0].age > 1.2) notes.shift();
+  for (const [k, b] of balloons.entries()) $(['score', 'score2'][k]).textContent = pvp ? wins[k] : Math.floor(b.score);        // PvP counts rounds
+  $('wave').textContent = `Wave ${wave + 1} · ${trip ? 'Space' : here.name}`;
+}
+
+// ---------- Input ----------
+addEventListener('keydown', e => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'KeyM') return $('sound').click();
+  if (e.code === 'KeyP' || e.code === 'Escape') return $('pause').click();
+  const shooter = pvp && mode === 'play' && balloons.find(b => b.fire.includes(e.code));
+  if (shooter) {
+    e.preventDefault();
+    if (!shooter.loaded.length || !shooter.out) return;
+    const { sparks, name } = shooter.loaded.shift(), prey = balloons.find(b => b !== shooter);
+    addFirework(sparks, { x: prey.x, y: prey.y, sx: shooter.x, sy: shooter.y, radius: 150 * unit, name, map: shooter.map, phase: rand(0, 2), flight: 1.9, hot: 2, spin: rand(-0.3, 0.3), owner: shooter, prey });
+    return burstOfNoise('bandpass', 400, 2600, 0.7, 0.3, shooter.x);
+  }
+  if (pvp && mode === 'over' && time < ended + 1) return;        // both may still be pressing the keys that fire
+  if ((e.code === 'Space' || e.code === 'Enter') && mode !== 'play' && !e.target.closest?.(e.code === 'Space' ? 'button, #names' : 'button')) { e.preventDefault(); return startOrResume(); }        // as many players as in the last round
+  if (e.code.startsWith('Arrow')) e.preventDefault();
+  keys.add(e.code);
+});
+addEventListener('keyup', e => keys.delete(e.code));
+let grab;        // on a touch screen the balloon moves with the finger instead of jumping under it
+$('sky').addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' || !balloons.length) return;
+  const { x, y } = balloons[0];
+  grab = { x: e.clientX, y: e.clientY, bx: x, by: y };
+  pointer.x = x; pointer.y = y; steer = 'pointer';
+});
+addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') { pointer.x = e.clientX; pointer.y = e.clientY; if (mode === 'play') steer = 'pointer'; }
+  else if (grab) { pointer.x = grab.bx + (e.clientX - grab.x) * 1.4; pointer.y = grab.by + (e.clientY - grab.y) * 1.4; }
+});
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => grab = null);
+$('go').onclick = () => startOrResume(1, false);
+$('two').onclick = () => startOrResume(2, false);
+$('pvp').onclick = () => startOrResume(2, true);
+$('sound').onclick = () => {
+  muted = !muted;
+  try { localStorage.setItem('fractal-fireworks-muted', muted ? '1' : '0'); } catch {}
+  $('waves').style.display = muted ? 'none' : ''; $('sound').blur();
+};
+$('names').onchange = () => { try { localStorage.setItem('fractal-fireworks-names', $('names').checked ? '1' : '0'); } catch {} };
+$('pause').onclick = () => { $('pause').blur(); if (mode === 'play') show('paused'); else if (mode === 'paused') startOrResume(); };
+addEventListener('blur', () => { keys.clear(); if (mode === 'play') show('paused'); });
+
+show('title');
+if (!gl) { $('text').textContent = 'This game needs WebGL 2, which this browser does not offer or has switched off.'; $('go').hidden = $('two').hidden = $('pvp').hidden = true; }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
